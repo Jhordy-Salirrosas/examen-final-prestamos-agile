@@ -67,6 +67,11 @@ export function escenarios(H: Fecha): Escenario[] {
   const desde = (venc: Fecha) => (sumarDias(venc, -30) > H ? H : sumarDias(venc, -30));
   // Pago parcial dentro del mes actual (hace 3 días o el 1.° del mes) y con la cuota 2 ya vencida.
   const parcialSeguro = 75 - Math.min(Number(H.slice(8)) - 1, 3);
+  // Cliente que pagó puntualmente las primeras n cuotas (el día de su vencimiento) y luego dejó de pagar.
+  const puntual = (n: number, medio: MedioPago = "efectivo"): Pago[] =>
+    Array.from({ length: n }, (_, k) => ({ dia: 30 * (k + 1), cuotas: 1, medio }));
+  // Préstamo cuya cuota «ultima» (la primera impaga) venció hace «dias» días.
+  const vencioHace = (dias: number, ultima: number) => d(-(dias + 30 * ultima));
   return [
     // ---------------- TRUJILLO (2) ----------------
     { dni: "40523187", agencia: 2, fecha: d(-30), capital: 3000, plazo: 6 }, // vence HOY (amarillo)
@@ -80,8 +85,10 @@ export function escenarios(H: Fecha): Escenario[] {
       dni: "44556677", agencia: 2, fecha: d(-100), capital: 1200, plazo: 3, // pagado (negro)
       pagos: [{ dia: 30, cuotas: 1 }, { dia: 58, cuotas: 1, medio: "transferencia" }, { dia: 90, cuotas: 1, medio: "yape" }],
     },
-    { dni: "70123456", agencia: 2, fecha: d(-430), capital: 2500, plazo: 4 }, // extrajudicial (más de 1 año sin abono)
-    { dni: "49012345", agencia: 2, fecha: d(-390), capital: 1800, plazo: 3 }, // moroso 360 días: en 5 días pasa a extrajudicial
+    // Extrajudicial: pagó 5 de 6 cuotas y lleva 380 días sin abonar la última (pasó a extrajudicial hace 15 días).
+    { dni: "70123456", agencia: 2, fecha: vencioHace(380, 6), capital: 1500, plazo: 6, pagos: puntual(5) },
+    // Moroso 360 días: pagó 11 de 12 cuotas, debe solo la última; en 5 días pasa SOLO a extrajudicial.
+    { dni: "49012345", agencia: 2, fecha: vencioHace(360, 12), capital: 1800, plazo: 12, pagos: puntual(11, "yape") },
     { dni: "48901234", agencia: 2, fecha: desde(mesSiguiente), capital: 5000, plazo: 6 }, // vigente que vence el mes siguiente
     { dni: "45612378", agencia: 2, fecha: desde(finMes), capital: 5000, plazo: 12 }, // cliente con 9 500 de capital…
     { dni: "45612378", agencia: 2, fecha: desde(finMes), capital: 4500, plazo: 6 }, // …le quedan S/ 500 de cupo
@@ -104,7 +111,7 @@ export function escenarios(H: Fecha): Escenario[] {
       pagos: [{ dia: 45, monto: 300, medio: "efectivo" }],
     },
     { dni: "76789012", agencia: 3, fecha: desde(finMes), capital: 1000, plazo: 2 }, // vigente del mes
-    { dni: "77890123", agencia: 3, fecha: d(-500), capital: 6000, plazo: 12 }, // extrajudicial
+    { dni: "77890123", agencia: 3, fecha: vencioHace(410, 12), capital: 3000, plazo: 12, pagos: puntual(11) }, // extrajudicial
     // ---------------- PIURA (4) ----------------
     { dni: "78901234", agencia: 4, fecha: d(-30), capital: 2200, plazo: 4 }, // vence hoy
     { dni: "79012345", agencia: 4, fecha: d(-38), capital: 1500, plazo: 6 }, // moroso 8 días
@@ -114,7 +121,7 @@ export function escenarios(H: Fecha): Escenario[] {
     },
     // ---------------- TUMBES (5) ----------------
     { dni: "81234567", agencia: 5, fecha: d(-27), capital: 1300, plazo: 6 }, // vence en 3 días
-    { dni: "82345678", agencia: 5, fecha: d(-450), capital: 3000, plazo: 6 }, // extrajudicial
+    { dni: "82345678", agencia: 5, fecha: vencioHace(370, 4), capital: 1000, plazo: 4, pagos: puntual(3, "transferencia") }, // extrajudicial
   ];
 }
 

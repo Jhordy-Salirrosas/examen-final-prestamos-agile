@@ -67,9 +67,10 @@ export default function FormNuevoPrestamo({
               <label htmlFor="tipo_documento">Tipo de documento</label>
               <select id="tipo_documento" name="tipo_documento" value={tipo} onChange={(e) => setTipo(e.target.value)}>
                 <option value="DNI">DNI (peruano)</option>
-                <option value="CE">Carné de extranjería</option>
-                <option value="PAS">Pasaporte</option>
+                <option value="CE">Carné de extranjería (se rechaza)</option>
+                <option value="PAS">Pasaporte (se rechaza)</option>
               </select>
+              <small>Solo nacionales con DNI vigente</small>
             </div>
             <div className="campo">
               <label htmlFor="dni">N.° de DNI</label>
@@ -92,9 +93,11 @@ export default function FormNuevoPrestamo({
             </button>
           </div>
           {tipo !== "DNI" && (
-            <div className="alerta error">
-              Solo se otorgan préstamos a <b>ciudadanos peruanos con DNI</b>. No se acepta carné de extranjería,
-              pasaporte ni extranjeros no domiciliados.
+            <div className="alerta error" role="alert" data-testid="rechazo-documento">
+              <b>{tipo === "CE" ? "Carné de extranjería" : "Pasaporte"} rechazado.</b> El negocio solo presta a <b>nacionales
+              (peruanos) con DNI vigente</b> y no fallecido, verificado en el padrón RENIEC, para que el nombre sea exacto en un
+              eventual proceso extrajudicial. No se atiende con carné de extranjería, pasaporte ni a extranjeros no domiciliados.
+              <div style={{ marginTop: 6 }}>Para continuar, seleccione «DNI (peruano)».</div>
             </div>
           )}
           {consulta && !persona && <Errores errores={consulta.errores} />}

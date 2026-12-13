@@ -62,6 +62,9 @@ export interface Evaluacion {
   deudaVencida: Centimos; // cuotas vencidas sin pagar (sin mora)
   saldoCuotas: Centimos; // todas las cuotas por pagar
   totalCancelar: Centimos; // saldoCuotas + moraPendiente
+  capitalPendiente: Centimos; // parte de capital dentro de saldoCuotas
+  interesPendiente: Centimos; // parte de interés compensatorio dentro de saldoCuotas
+  diasParaExtrajudicial: number | null; // solo si está moroso: días que faltan para pasar a extrajudicial
   diasAtraso: number;
   proximaCuota: CuotaEstado | null;
   moraDetenidaHasta: Fecha | null; // la mora está suspendida hasta esta fecha (inclusive)
@@ -200,6 +203,9 @@ export function evaluarPrestamo(
   const deudaVencida = cuotas.filter((c) => c.situacion === "vencida").reduce((s, c) => s + c.pendiente, 0);
   const proximaCuota = cuotas.find((c) => c.pendiente > 0) ?? null;
   const diasAtraso = proximaCuota && proximaCuota.vencimiento < hoy ? diferenciaDias(proximaCuota.vencimiento, hoy) : 0;
+  // Lo abonado a una cuota cubre primero su interés y luego su capital.
+  const interesPendiente = cuotas.reduce((s, c) => s + Math.max(0, c.interes - c.pagado), 0);
+  const capitalPendiente = saldoCuotas - interesPendiente;
 
   let estado: EstadoPrestamo;
   if (saldoCuotas === 0 && mora === 0) estado = "pagado";
@@ -208,6 +214,12 @@ export function evaluarPrestamo(
   else estado = "vigente";
 
   const md = moraDetenidaHasta as Fecha | null;
+  let diasParaExtrajudicial: number | null = null;
+  if (estado === "moroso" && proximaCuota) {
+    const up = ultimoPago as Fecha | null;
+    const referencia = up && up > proximaCuota.vencimiento ? up : proximaCuota.vencimiento;
+    diasParaExtrajudicial = Math.max(0, DIAS_PARA_EXTRAJUDICIAL - diferenciaDias(referencia, hoy));
+  }
   return {
     hoy,
     cuotas,
@@ -220,6 +232,9 @@ export function evaluarPrestamo(
     deudaVencida,
     saldoCuotas,
     totalCancelar: saldoCuotas + mora,
+    capitalPendiente,
+    interesPendiente,
+    diasParaExtrajudicial,
     diasAtraso,
     proximaCuota,
     moraDetenidaHasta: md && md >= hoy && deudaVencida > 0 ? md : null,

@@ -2,8 +2,12 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { formatoFecha, mismoMes, nombreMes } from "@/lib/fechas";
 import { soles } from "@/lib/negocio";
+import { carteraPorAgencia } from "@/lib/indicadores";
 import { cargarPrestamos, listarAgencias } from "@/lib/repositorio";
 import { obtenerSesion } from "@/lib/sesion";
+import { BarrasAgrupadas, BarrasApiladas, fmtSoles } from "../componentes/graficos";
+import { COLOR } from "../componentes/colores";
+import BotonImprimir from "../componentes/BotonImprimir";
 
 export default async function PanelGerente() {
   const s = await obtenerSesion();
@@ -23,11 +27,13 @@ export default async function PanelGerente() {
     const propios = prestamos.filter((p) => p.agenciaId === a.id);
     const activos = propios.filter((p) => p.ev.estado === "vigente" || p.ev.estado === "moroso");
     const ingresos = pagos.filter((g) => g.agencia_id === a.id);
+    const morosos = propios.filter((p) => p.ev.estado === "moroso");
     return {
       agencia: a,
       activos: activos.length,
-      capitalActivo: activos.reduce((t, p) => t + p.capital, 0),
-      morosos: propios.filter((p) => p.ev.estado === "moroso"),
+      capitalActivo: activos.reduce((t, p) => t + p.ev.capitalPendiente, 0),
+      morosos,
+      montoMoroso: morosos.reduce((t, p) => t + p.ev.deudaVencida + p.ev.moraPendiente, 0),
       extrajudiciales: propios.filter((p) => p.ev.estado === "extrajudicial"),
       pagados: propios.filter((p) => p.ev.estado === "pagado").length,
       ingresosMes: ingresos.filter((g) => mismoMes(g.fecha, s.hoy)).reduce((t, g) => t + g.monto, 0),
@@ -35,98 +41,165 @@ export default async function PanelGerente() {
       moraCobrada: ingresos.reduce((t, g) => t + g.monto_mora, 0),
     };
   });
+  const sum = (f: (x: (typeof filas)[number]) => number) => filas.reduce((t, x) => t + f(x), 0);
   const tot = {
-    activos: filas.reduce((t, f) => t + f.activos, 0),
-    capitalActivo: filas.reduce((t, f) => t + f.capitalActivo, 0),
-    morosos: filas.reduce((t, f) => t + f.morosos.length, 0),
-    extrajudiciales: filas.reduce((t, f) => t + f.extrajudiciales.length, 0),
-    pagados: filas.reduce((t, f) => t + f.pagados, 0),
-    ingresosMes: filas.reduce((t, f) => t + f.ingresosMes, 0),
-    ingresosTotal: filas.reduce((t, f) => t + f.ingresosTotal, 0),
-    moraCobrada: filas.reduce((t, f) => t + f.moraCobrada, 0),
+    activos: sum((f) => f.activos),
+    capitalActivo: sum((f) => f.capitalActivo),
+    morosos: sum((f) => f.morosos.length),
+    montoMoroso: sum((f) => f.montoMoroso),
+    extrajudiciales: sum((f) => f.extrajudiciales.length),
+    pagados: sum((f) => f.pagados),
+    ingresosMes: sum((f) => f.ingresosMes),
+    ingresosTotal: sum((f) => f.ingresosTotal),
+    moraCobrada: sum((f) => f.moraCobrada),
   };
   const extra = filas.flatMap((f) => f.extrajudiciales);
   const morosos = filas.flatMap((f) => f.morosos).sort((a, b) => b.ev.diasAtraso - a.ev.diasAtraso);
+  const mejorIngreso = [...filas].sort((a, b) => b.ingresosMes - a.ingresosMes)[0];
+  const tasaMora = tot.activos ? Math.round((tot.morosos / tot.activos) * 100) : 0;
 
   return (
     <>
-      <h1>Panel gerencial por agencia</h1>
-      <p className="muted">Información al {formatoFecha(s.hoy)}. Ingresos = pagos recibidos en cada agencia (aunque el préstamo sea de otra).</p>
-      <div className="panel">
-        <div className="tarjetas">
-          <div className="tarjeta"><div className="t">Préstamos activos</div><div className="v">{tot.activos}</div></div>
-          <div className="tarjeta"><div className="t">Capital activo</div><div className="v">{soles(tot.capitalActivo)}</div></div>
-          <div className="tarjeta rojo"><div className="t">Morosos</div><div className="v">{tot.morosos}</div></div>
-          <div className="tarjeta morado"><div className="t">Extrajudiciales</div><div className="v">{tot.extrajudiciales}</div></div>
-          <div className="tarjeta verde"><div className="t">Ingresos {nombreMes(s.hoy)}</div><div className="v">{soles(tot.ingresosMes)}</div></div>
-          <div className="tarjeta verde"><div className="t">Ingresos acumulados</div><div className="v">{soles(tot.ingresosTotal)}</div></div>
+      <div className="encabezado">
+        <div>
+          <h1>Panel gerencial por agencia</h1>
+          <p className="subtitulo">
+            Comparativo de las 5 agencias al {formatoFecha(s.hoy)}. Ingresos = pagos recibidos en cada agencia (aunque el préstamo sea de otra).
+          </p>
         </div>
+        <div className="no-imprimir"><BotonImprimir texto="Imprimir panel" /></div>
       </div>
-      <div className="panel tabla-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Agencia</th><th className="num">Activos</th><th className="num">Capital activo</th><th className="num">Morosos</th>
-              <th className="num">Extrajudiciales</th><th className="num">Pagados</th><th className="num">Ingresos del mes</th>
-              <th className="num">Ingresos acumulados</th><th className="num">Mora cobrada</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filas.map((f) => (
-              <tr key={f.agencia.id} data-agencia={f.agencia.nombre}>
-                <td><b>{f.agencia.nombre}</b></td>
-                <td className="num">{f.activos}</td>
-                <td className="num">{soles(f.capitalActivo)}</td>
-                <td className="num" style={{ color: f.morosos.length ? "var(--rojo)" : undefined }}>{f.morosos.length}</td>
-                <td className="num" style={{ color: f.extrajudiciales.length ? "var(--morado)" : undefined }}>{f.extrajudiciales.length}</td>
-                <td className="num">{f.pagados}</td>
-                <td className="num">{soles(f.ingresosMes)}</td>
-                <td className="num">{soles(f.ingresosTotal)}</td>
-                <td className="num">{soles(f.moraCobrada)}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th>Total</th><th className="num">{tot.activos}</th><th className="num">{soles(tot.capitalActivo)}</th><th className="num">{tot.morosos}</th>
-              <th className="num">{tot.extrajudiciales}</th><th className="num">{tot.pagados}</th><th className="num">{soles(tot.ingresosMes)}</th>
-              <th className="num">{soles(tot.ingresosTotal)}</th><th className="num">{soles(tot.moraCobrada)}</th>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-      <div className="grid2">
+
+      <section className="kpis">
+        <div className="kpi azul"><div className="t"><i className="punto" />Préstamos activos</div><div className="v">{tot.activos}</div><div className="s">Cartera <b>{soles(tot.capitalActivo)}</b></div></div>
+        <div className="kpi rojo"><div className="t"><i className="punto" />Morosos</div><div className="v">{tot.morosos}</div><div className="s"><b>{tasaMora} %</b> de los activos · {soles(tot.montoMoroso)}</div></div>
+        <div className="kpi morado"><div className="t"><i className="punto" />Extrajudiciales</div><div className="v">{tot.extrajudiciales}</div><div className="s">Derivados a la firma de abogados</div></div>
+        <div className="kpi verde"><div className="t"><i className="punto" />Ingresos {nombreMes(s.hoy)}</div><div className="v">{soles(tot.ingresosMes)}</div><div className="s">Mayor: <b>{mejorIngreso?.agencia.nombre}</b></div></div>
+        <div className="kpi negro"><div className="t"><i className="punto" />Ingresos acumulados</div><div className="v">{soles(tot.ingresosTotal)}</div><div className="s">Mora cobrada <b>{soles(tot.moraCobrada)}</b></div></div>
+      </section>
+
+      <section className="grid3 separado">
         <div className="panel">
-          <h2>Clientes en extrajudicial (para la firma de abogados)</h2>
+          <h2>Cartera por agencia</h2>
+          <p className="nota">Capital pendiente según situación del préstamo.</p>
+          <BarrasApiladas
+            titulo="Cartera por agencia"
+            series={[
+              { nombre: "Al día", color: COLOR.alDia },
+              { nombre: "Moroso", color: COLOR.rojo },
+              { nombre: "Extrajudicial", color: COLOR.morado },
+            ]}
+            filas={carteraPorAgencia(prestamos, agencias.map((a) => a.id)).map((c) => ({
+              etiqueta: agencias.find((a) => a.id === c.agenciaId)!.nombre,
+              valores: [c.alDia, c.enMora, c.extrajudicial],
+            }))}
+          />
+        </div>
+        <div className="panel">
+          <h2>Activos, morosos y extrajudiciales</h2>
+          <p className="nota">Cantidad de préstamos por agencia.</p>
+          <BarrasAgrupadas
+            titulo="Activos, morosos y extrajudiciales por agencia"
+            series={[
+              { nombre: "Activos", color: COLOR.alDia },
+              { nombre: "Morosos", color: COLOR.rojo },
+              { nombre: "Extrajudiciales", color: COLOR.morado },
+            ]}
+            filas={filas.map((f) => ({ etiqueta: f.agencia.nombre, valores: [f.activos, f.morosos.length, f.extrajudiciales.length] }))}
+          />
+        </div>
+        <div className="panel">
+          <h2>Ingresos de {nombreMes(s.hoy)}</h2>
+          <p className="nota">Pagos recibidos en cada agencia durante el mes.</p>
+          <BarrasAgrupadas
+            titulo={`Ingresos de ${nombreMes(s.hoy)} por agencia`}
+            series={[{ nombre: "Ingresos del mes", color: COLOR.verde }]}
+            filas={filas.map((f) => ({ etiqueta: f.agencia.nombre, valores: [f.ingresosMes] }))}
+            formato={fmtSoles}
+          />
+        </div>
+      </section>
+
+      <div className="panel">
+        <h2>Comparativo de las 5 agencias</h2>
+        <div className="tabla-marco"><div className="tabla-scroll">
           <table>
-            <thead><tr><th>Cliente</th><th>DNI</th><th>Agencia</th><th>Desde</th><th className="num">Deuda</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Agencia</th><th className="num">Activos</th><th className="num">Cartera vigente</th><th className="num">Morosos</th>
+                <th className="num">Vencido + mora</th><th className="num">Extrajudiciales</th><th className="num">Pagados</th>
+                <th className="num">Ingresos del mes</th><th className="num">Ingresos acumulados</th><th className="num">Mora cobrada</th>
+              </tr>
+            </thead>
             <tbody>
-              {extra.map((p) => (
-                <tr key={p.id} className="c-morado">
-                  <td><Link href={`/prestamos/${p.id}`}>{p.cliente.nombre}</Link></td>
-                  <td>{p.cliente.dni}</td><td>{p.agencia}</td><td>{formatoFecha(p.ev.extrajudicialDesde!)}</td>
-                  <td className="num">{soles(p.ev.totalCancelar)}</td>
+              {filas.map((f) => (
+                <tr key={f.agencia.id} data-agencia={f.agencia.nombre}>
+                  <td><b>{f.agencia.nombre}</b></td>
+                  <td className="num">{f.activos}</td>
+                  <td className="num">{soles(f.capitalActivo)}</td>
+                  <td className="num" style={{ color: f.morosos.length ? "var(--rojo)" : undefined, fontWeight: 700 }}>{f.morosos.length}</td>
+                  <td className="num">{soles(f.montoMoroso)}</td>
+                  <td className="num" style={{ color: f.extrajudiciales.length ? "var(--morado)" : undefined, fontWeight: 700 }}>{f.extrajudiciales.length}</td>
+                  <td className="num">{f.pagados}</td>
+                  <td className="num">{soles(f.ingresosMes)}</td>
+                  <td className="num">{soles(f.ingresosTotal)}</td>
+                  <td className="num">{soles(f.moraCobrada)}</td>
                 </tr>
               ))}
-              {extra.length === 0 && <tr><td colSpan={5} className="muted">Ninguno.</td></tr>}
             </tbody>
+            <tfoot>
+              <tr>
+                <th>Total</th><th className="num">{tot.activos}</th><th className="num">{soles(tot.capitalActivo)}</th><th className="num">{tot.morosos}</th>
+                <th className="num">{soles(tot.montoMoroso)}</th><th className="num">{tot.extrajudiciales}</th><th className="num">{tot.pagados}</th>
+                <th className="num">{soles(tot.ingresosMes)}</th><th className="num">{soles(tot.ingresosTotal)}</th><th className="num">{soles(tot.moraCobrada)}</th>
+              </tr>
+            </tfoot>
           </table>
+        </div></div>
+      </div>
+
+      <div>
+        <div className="panel">
+          <h2>Clientes en extrajudicial (para la firma de abogados)</h2>
+          <div className="tabla-marco"><div className="tabla-scroll">
+            <table>
+              <thead><tr><th className="col-cliente">Cliente</th><th>DNI</th><th>Agencia</th><th>Extrajudicial desde</th><th className="num">Deuda total</th></tr></thead>
+              <tbody>
+                {extra.map((p) => (
+                  <tr key={p.id} className="c-morado">
+                    <td><Link href={`/prestamos/${p.id}`}><b>{p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>{p.codigo}</span></td>
+                    <td>{p.cliente.dni}</td><td>{p.agencia}</td><td>{formatoFecha(p.ev.extrajudicialDesde!)}</td>
+                    <td className="num"><b>{soles(p.ev.totalCancelar)}</b><span className="desglose" style={{ display: "block" }}>Cap. {soles(p.ev.capitalPendiente)} · Int. {soles(p.ev.interesPendiente)} · Mora {soles(p.ev.moraPendiente)}</span></td>
+                  </tr>
+                ))}
+                {extra.length === 0 && <tr><td colSpan={5} className="muted">Ninguno.</td></tr>}
+              </tbody>
+            </table>
+          </div></div>
         </div>
         <div className="panel">
           <h2>Clientes morosos</h2>
-          <table>
-            <thead><tr><th>Cliente</th><th>Agencia</th><th className="num">Días</th><th className="num">Vencido + mora</th></tr></thead>
-            <tbody>
-              {morosos.map((p) => (
-                <tr key={p.id} className="c-rojo">
-                  <td><Link href={`/prestamos/${p.id}`}>{p.cliente.nombre}</Link></td>
-                  <td>{p.agencia}</td><td className="num">{p.ev.diasAtraso}</td>
-                  <td className="num">{soles(p.ev.deudaVencida + p.ev.moraPendiente)}</td>
-                </tr>
-              ))}
-              {morosos.length === 0 && <tr><td colSpan={4} className="muted">Ninguno.</td></tr>}
-            </tbody>
-          </table>
+          <div className="tabla-marco"><div className="tabla-scroll">
+            <table>
+              <thead><tr><th className="col-cliente">Cliente</th><th>Agencia</th><th className="num">Días de atraso</th><th className="num">Vencido + mora</th><th>Aviso</th></tr></thead>
+              <tbody>
+                {morosos.map((p) => (
+                  <tr key={p.id} className="c-rojo">
+                    <td><Link href={`/prestamos/${p.id}`}><b>{p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>{p.codigo}</span></td>
+                    <td>{p.agencia}</td><td className="num">{p.ev.diasAtraso}</td>
+                    <td className="num">{soles(p.ev.deudaVencida + p.ev.moraPendiente)}</td>
+                    <td>
+                      {p.ev.moraDetenidaHasta && <span className="etiqueta detenida">Mora detenida</span>}
+                      {p.ev.diasParaExtrajudicial !== null && p.ev.diasParaExtrajudicial <= 30 && (
+                        <span className="etiqueta cuenta">Extrajudicial en {p.ev.diasParaExtrajudicial} d</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {morosos.length === 0 && <tr><td colSpan={5} className="muted">Ninguno.</td></tr>}
+              </tbody>
+            </table>
+          </div></div>
         </div>
       </div>
     </>

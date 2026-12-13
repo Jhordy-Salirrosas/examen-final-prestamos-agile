@@ -87,7 +87,7 @@ export interface EstadoFormulario { errores: string[] }
 export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
   const s = await obtenerSesion();
   const tipo = String(formData.get("tipo_documento"));
-  if (tipo !== "DNI") return { errores: ["Solo se presta a peruanos con DNI (no carné de extranjería ni pasaporte)."] };
+  if (tipo !== "DNI") return { errores: ["Documento rechazado: solo se presta a nacionales (peruanos) con DNI vigente. No se acepta carné de extranjería, pasaporte ni extranjeros no domiciliados."] };
   if (formData.get("verificado") !== "on")
     return { errores: ["Confirme que verificó el DNI físico del cliente y que el nombre coincide exactamente."] };
   const dni = String(formData.get("dni") ?? "").trim();

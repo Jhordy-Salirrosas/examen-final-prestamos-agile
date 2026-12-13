@@ -24,6 +24,9 @@ por agencia.
 | Pago en **efectivo, Yape o transferencia**, en **cualquier agencia**; se aplica a la mora y luego a la **cuota más antigua**; **adelanto de cuotas** sin refinanciamiento; **comprobante** imprimible | Detalle del préstamo, Comprobante |
 | **Un año de morosidad sin ningún abono → extrajudicial** (la cobranza pasa a la firma de abogados) | `evaluarPrestamo` |
 | **Gerente**: panel por agencia con activos, morosos, extrajudiciales (con nombres) e ingresos; los asesores no lo ven | Panel gerencial |
+| Dashboard con KPI (cartera vigente, morosos, vence hoy, vence esta semana, recaudado del mes, mora acumulada) y gráficos SVG propios | Inicio, `src/lib/indicadores.ts` |
+| Lista de cobranza del día ordenada por vencimiento, imprimible | Cobranza del día |
+| Deuda total desglosada en capital pendiente + interés pendiente + mora; aviso de días que faltan para extrajudicial | Préstamos, detalle |
 
 Los estados (vigente, moroso, extrajudicial, pagado), la mora y los colores **no se guardan**: se calculan
 con el cronograma, los pagos y la fecha actual (real o simulada), por eso nunca quedan desactualizados.
@@ -36,7 +39,7 @@ npm install
 npm run db:schema   # crea las tablas (schema.sql)
 npm run db:seed     # carga datos de demostración relativos a hoy (o: npm run db:seed 2026-12-13)
 npm run dev
-npm test            # 21 pruebas de las reglas del negocio
+npm test            # 27 pruebas de las reglas del negocio y de los indicadores
 ```
 
 En la aplicación, **Padrón RENIEC → Reiniciar datos** vuelve a cargar la semilla relativa a la fecha actual.
@@ -51,7 +54,9 @@ En la aplicación, **Padrón RENIEC → Reiniciar datos** vuelve a cargar la sem
 | 09876543 | **Fallecido** → rechazado |
 | 45612378 | Ya tiene S/ 9 500 de capital → solo puede recibir S/ 500 |
 | 42345678 | Moroso → no puede recibir otro préstamo |
-| 70123456 | Extrajudicial |
-| 49012345 | Moroso 360 días sin abono: avanzar la fecha 5 días → pasa a **extrajudicial** |
-| 43219876 | Amortizó parte de lo atrasado este mes → mora detenida hasta fin de mes |
+| 70123456 | Extrajudicial: pagó 5 de 6 cuotas y lleva 380 días sin abonar |
+| 49012345 | Moroso 360 días: pagó 11 de 12 cuotas, debe solo la última (mora ≈ S/ 623). Aviso «Extrajudicial en 5 d»; al avanzar la fecha 5 días pasa solo a **extrajudicial** |
+| 43219876 | Amortizó parte de lo atrasado este mes → etiqueta «Mora detenida» hasta fin de mes (frente a 42345678, moroso con los mismos días que sí acumula mora) |
 | 46789012 | Préstamo de Trujillo con 3 cuotas adelantadas pagadas en **Chimbote** por Yape |
+
+Organización ágil (backlog, historias de usuario y producto mínimo viable): [docs/BACKLOG-MVP.md](docs/BACKLOG-MVP.md).

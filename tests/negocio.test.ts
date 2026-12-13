@@ -105,7 +105,10 @@ describe("pagos: orden, adelanto y cancelación", () => {
 describe("extrajudicial: un año moroso sin ningún abono", () => {
   const plan = generarCronograma(S(2000), 3, "2025-01-01"); // cuota 1 vence 2025-01-31
   it("a los 364 días sigue moroso; a los 365 pasa a extrajudicial", () => {
-    expect(evaluarPrestamo(plan, [], "2026-01-30").estado).toBe("moroso");
+    const previo = evaluarPrestamo(plan, [], "2026-01-30");
+    expect(previo.estado).toBe("moroso");
+    expect(previo.diasParaExtrajudicial).toBe(1);
+    expect(evaluarPrestamo(plan, [], "2026-01-25").diasParaExtrajudicial).toBe(6);
     const ev = evaluarPrestamo(plan, [], "2026-01-31");
     expect(ev.estado).toBe("extrajudicial");
     expect(ev.color).toBe("morado");
@@ -115,6 +118,20 @@ describe("extrajudicial: un año moroso sin ningún abono", () => {
     const pagos = [{ id: 1, fecha: "2025-06-01", monto: S(100) }];
     expect(evaluarPrestamo(plan, pagos, "2026-01-31").estado).toBe("moroso");
     expect(evaluarPrestamo(plan, pagos, "2026-06-01").estado).toBe("extrajudicial");
+  });
+});
+
+describe("deuda total desglosada", () => {
+  it("capital pendiente + interés pendiente + mora = deuda total", () => {
+    const plan = generarCronograma(S(5000), 6, "2026-01-01");
+    const nuevo = evaluarPrestamo(plan, [], "2026-01-01");
+    expect(nuevo.capitalPendiente).toBe(S(5000));
+    expect(nuevo.interesPendiente).toBe(plan.reduce((t, c) => t + c.interes, 0));
+    // Abono parcial a la cuota 1 (S/ 50): cubre primero su interés (S/ 110.52).
+    const ev = evaluarPrestamo(plan, [{ id: 1, fecha: "2026-01-10", monto: S(50) }], "2026-02-15");
+    expect(ev.capitalPendiente).toBe(S(5000));
+    expect(ev.capitalPendiente + ev.interesPendiente + ev.moraPendiente).toBe(ev.totalCancelar);
+    expect(ev.diasParaExtrajudicial).toBe(365 - 15);
   });
 });
 
