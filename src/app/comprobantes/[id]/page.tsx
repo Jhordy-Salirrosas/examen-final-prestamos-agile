@@ -66,7 +66,7 @@ export default async function ComprobantePago({
           <dt>Deuda antes del pago</dt><dd>{soles(d.deudaAntes)}</dd>
           <dt>Saldo pendiente</dt><dd>{soles(d.saldoDespues)}</dd>
           <dt>Estado del préstamo</dt><dd>{ETIQUETA_ESTADO[d.estadoDespues as EstadoPrestamo] ?? d.estadoDespues}</dd>
-          {d.proximaCuota && <><dt>Próximo pago</dt><dd>Cuota {d.proximaCuota.numero}: {soles(d.proximaCuota.pendiente)} el {formatoFecha(d.proximaCuota.vencimiento)}</dd></>}
+          {d.proximaCuota && <><dt>{d.proximaCuota.vencimiento < c.fecha ? "Cuota vencida pendiente" : "Próximo pago"}</dt><dd>Cuota {d.proximaCuota.numero}: {soles(d.proximaCuota.pendiente)} (vence {formatoFecha(d.proximaCuota.vencimiento)})</dd></>}
         </dl>
         {d.moraDetenidaHasta && (
           <p style={{ fontSize: 12 }}>Amortización parcial de deuda atrasada: la mora queda detenida hasta el {formatoFecha(d.moraDetenidaHasta)}.</p>

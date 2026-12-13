@@ -33,6 +33,7 @@ export default function FormNuevoPrestamo({
   agenciaUsuario: number | null;
 }) {
   const [estado, accion, enviando] = useActionState(crearPrestamo, { errores: [] });
+  const [dniEnviado, setDniEnviado] = useState<string | null>(null);
   const [tipo, setTipo] = useState("DNI");
   const [dni, setDni] = useState("");
   const [consulta, setConsulta] = useState<ConsultaDni | null>(null);
@@ -57,7 +58,7 @@ export default function FormNuevoPrestamo({
   const cupo = consulta?.cliente?.cupoDisponible;
 
   return (
-    <form action={accion}>
+    <form action={accion} onSubmit={() => setDniEnviado(dni)}>
       <div className="grid2">
         <div className="panel">
           <h2>1. Identificación del cliente</h2>
@@ -104,7 +105,7 @@ export default function FormNuevoPrestamo({
                 <div className="nombre-dni" data-testid="nombre-reniec">{persona.nombreCompleto}</div>
                 <small>
                   El nombre se copia exacto del padrón (tildes, Ñ y espacios) para que sea válido en un proceso extrajudicial.
-                  DNI {persona.caducidad ? `vigente hasta ${formatoFecha(persona.caducidad)}` : "sin fecha de caducidad"}.
+                  Caducidad del DNI: {persona.caducidad ? formatoFecha(persona.caducidad) : "no caduca"}.
                 </small>
               </div>
               {consulta.cliente && (
@@ -181,7 +182,7 @@ export default function FormNuevoPrestamo({
               <b>{soles(plan.reduce((s, c) => s + c.cuota, 0))}</b> · Intereses {soles(plan.reduce((s, c) => s + c.interes, 0))}
             </div>
           )}
-          <Errores errores={estado.errores} />
+          {dniEnviado === dni && <Errores errores={estado.errores} />}
           <button type="submit" disabled={enviando || tipo !== "DNI" || !persona}>
             {enviando ? "Registrando…" : "Registrar préstamo y generar cronograma"}
           </button>
