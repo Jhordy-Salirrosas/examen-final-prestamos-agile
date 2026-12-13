@@ -24,7 +24,8 @@ export default function FormPago(props: {
   const montoVacio = monto.trim() === "";
   const centimos = montoVacio ? 0 : aCentimos(monto);
   const errTexto = montoVacio ? [] : validarTextoMonto(monto, medio);
-  const errores = errTexto.length ? errTexto : validarPago(ev, montoVacio ? 1 : centimos, medio).filter((e) => !montoVacio || !/monto/i.test(e));
+  // Con el monto vacío no se muestran errores (solo la indicación de ingresar el monto).
+  const errores = montoVacio ? [] : errTexto.length ? errTexto : validarPago(ev, centimos, medio);
   const simulacion = useMemo(
     () => (!montoVacio && errores.length === 0 ? evaluarPrestamo(plan, pagos, hoy, centimos) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
