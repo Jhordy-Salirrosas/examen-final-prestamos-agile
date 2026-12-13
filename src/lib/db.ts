@@ -5,9 +5,14 @@ import postgres from "postgres";
 function crear() {
   const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
   if (!url) throw new Error("Falta la variable de entorno DATABASE_URL (conexión a Supabase).");
+  // Sin pipelining: el pooler de Supabase (modo transacción) pierde las respuestas de consultas
+  // enviadas juntas por una misma conexión y la petición queda colgada. 0 = una consulta a la vez
+  // por conexión (opción soportada por postgres.js aunque no figura en sus tipos).
+  const sinPipelining = { max_pipeline: 0 } as object;
   return postgres(url, {
+    ...sinPipelining,
     prepare: false,
-    max: 20, // holgura: en Next 16 las consultas que esperan en la cola del pool pueden no reanudarse
+    max: 10,
     idle_timeout: 20,
     connect_timeout: 15,
     ssl: url.includes("localhost") ? false : "require",

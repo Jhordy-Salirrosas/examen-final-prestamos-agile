@@ -9,8 +9,7 @@
     "start": "next start",
     "test": "vitest run",
     "db:schema": "tsx scripts/aplicar-esquema.ts",
-    "db:seed": "tsx scripts/sembrar.ts",
-    "postinstall": "node scripts/parche-postgres.cjs"
+    "db:seed": "tsx scripts/sembrar.ts"
   },
   "dependencies": {
     "next": "16.5.1",
