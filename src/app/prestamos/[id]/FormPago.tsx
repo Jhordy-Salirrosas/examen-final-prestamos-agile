@@ -20,6 +20,7 @@ export default function FormPago(props: {
   const [estado, accion, enviando] = useActionState(pagar, { errores: [] });
   const [monto, setMonto] = useState("");
   const [medio, setMedio] = useState("efectivo");
+  const [montoEnviado, setMontoEnviado] = useState<string | null>(null);
   const ev = useMemo(() => evaluarPrestamo(plan, pagos, hoy), [plan, pagos, hoy]);
   const centimos = aCentimos(monto);
   const errores = monto ? validarPago(ev, centimos) : [];
@@ -45,7 +46,7 @@ export default function FormPago(props: {
   atajos.push(["Cancelar todo", ev.totalCancelar]);
 
   return (
-    <form action={accion}>
+    <form action={accion} onSubmit={() => setMontoEnviado(monto)}>
       <input type="hidden" name="prestamo" value={prestamoId} />
       <p className="muted" style={{ marginTop: 0 }}>
         El pago se aplica primero a la mora y luego a la cuota más antigua; el excedente adelanta las siguientes cuotas
@@ -64,12 +65,15 @@ export default function FormPago(props: {
           <input id="monto-pago" name="monto" type="number" step="0.01" min="0.01" required value={monto} onChange={(e) => setMonto(e.target.value)} />
         </div>
         <div className="campo">
-          <label htmlFor="medio">Medio de pago</label>
-          <select id="medio" name="medio" value={medio} onChange={(e) => setMedio(e.target.value)}>
-            <option value="efectivo">Efectivo</option>
-            <option value="yape">Yape</option>
-            <option value="transferencia">Transferencia</option>
-          </select>
+          <span id="medio-etq">Medio de pago</span>
+          <div className="medios" role="radiogroup" aria-labelledby="medio-etq">
+            {([["efectivo", "Efectivo"], ["yape", "Yape"], ["transferencia", "Transferencia"]] as const).map(([v, t]) => (
+              <label key={v}>
+                <input type="radio" name="medio" value={v} checked={medio === v} onChange={() => setMedio(v)} />
+                {t}
+              </label>
+            ))}
+          </div>
         </div>
         {medio !== "efectivo" && (
           <div className="campo">
@@ -104,7 +108,7 @@ export default function FormPago(props: {
           </ul>
         </div>
       )}
-      <Errores errores={estado.errores} />
+      {montoEnviado === monto && <Errores errores={estado.errores} />}
       <button type="submit" disabled={enviando || !monto || errores.length > 0}>
         {enviando ? "Registrando…" : "Registrar pago y emitir comprobante"}
       </button>

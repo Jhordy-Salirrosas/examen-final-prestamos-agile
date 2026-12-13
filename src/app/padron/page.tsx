@@ -6,18 +6,31 @@ import { obtenerSesion } from "@/lib/sesion";
 import { reiniciarDemo } from "../acciones";
 import FormPersona from "./FormPersona";
 
-export default async function Padron({ searchParams }: { searchParams: Promise<{ reinicio?: string }> }) {
+const sinTildes = (t: string) => t.toLocaleLowerCase("es").normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+export default async function Padron({ searchParams }: { searchParams: Promise<{ reinicio?: string; q?: string }> }) {
   const sp = await searchParams;
   const s = await obtenerSesion();
-  const personas = await listarPadron(db());
+  const todas = await listarPadron(db());
+  const q = sinTildes((sp.q ?? "").trim());
+  const personas = q ? todas.filter((p) => sinTildes(`${p.dni} ${nombreCompleto(p)}`).includes(q)) : todas;
+  const aptas = todas.filter((p) => verificarIdentidad(p, s.hoy).length === 0).length;
+  const conPrestamo = todas.filter((p) => p.tiene_prestamos).length;
   return (
     <>
+      <div className="encabezado"><div>
       <h1>Padrón RENIEC (fuente de identidad)</h1>
-      <p className="muted">
+      <p className="subtitulo">
         El sistema no permite escribir el nombre del cliente: lo toma de esta fuente oficial por DNI, exacto con tildes y Ñ,
         y verifica que sea peruano, con DNI vigente y no fallecido. En producción esta tabla se reemplaza por la consulta en
         línea a RENIEC; aquí se puede ampliar para probar con cualquier persona.
       </p>
+      </div></div>
+      <section className="kpis">
+        <div className="kpi azul"><div className="t"><i className="punto" />Personas en el padrón</div><div className="v">{todas.length}</div><div className="s"><b>{conPrestamo}</b> ya son clientes</div></div>
+        <div className="kpi verde"><div className="t"><i className="punto" />Aptas para préstamo</div><div className="v">{aptas}</div><div className="s">Peruanas, DNI vigente, no fallecidas</div></div>
+        <div className="kpi rojo"><div className="t"><i className="punto" />No aptas</div><div className="v">{todas.length - aptas}</div><div className="s">DNI caducado o fallecido</div></div>
+      </section>
       <div className="grid2">
         <div className="panel">
           <h2>Agregar persona al padrón</h2>
@@ -40,7 +53,18 @@ export default async function Padron({ searchParams }: { searchParams: Promise<{
           </form>
         </div>
       </div>
-      <div className="panel tabla-scroll">
+      <div className="panel">
+        <div className="encabezado" style={{ marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>Personas registradas</h2>
+          <form className="fila" role="search">
+            <div className="campo">
+              <label htmlFor="q-padron">Buscar por DNI o nombre</label>
+              <input id="q-padron" name="q" defaultValue={sp.q ?? ""} placeholder="Ej.: 45678912 o Peña" />
+            </div>
+            <button type="submit" className="sec">Buscar</button>
+          </form>
+        </div>
+        <div className="tabla-marco"><div className="tabla-scroll">
         <table>
           <thead><tr><th>DNI</th><th>Nombre completo</th><th>Nacionalidad</th><th>Caducidad DNI</th><th>Situación</th><th>Cliente</th></tr></thead>
           <tbody>
@@ -52,13 +76,19 @@ export default async function Padron({ searchParams }: { searchParams: Promise<{
                   <td><b>{nombreCompleto(p)}</b></td>
                   <td>{p.nacionalidad}</td>
                   <td>{p.fecha_caducidad ? formatoFecha(p.fecha_caducidad) : "No caduca"}</td>
-                  <td>{p.fallecido ? "FALLECIDO" : err.length ? "DNI CADUCADO" : "Apto"}</td>
-                  <td>{p.tiene_prestamos ? "Sí" : "—"}</td>
+                  <td>
+                    {p.fallecido ? <span className="etiqueta e-negro">Fallecido</span>
+                      : err.length ? <span className="etiqueta e-rojo">DNI caducado</span>
+                      : <span className="etiqueta e-verde">Apto</span>}
+                  </td>
+                  <td>{p.tiene_prestamos ? <span className="etiqueta suave">Cliente</span> : <span className="mini">Sin préstamos</span>}</td>
                 </tr>
               );
             })}
+            {personas.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: "center", padding: 20 }}>Sin resultados.</td></tr>}
           </tbody>
         </table>
+        </div></div>
       </div>
     </>
   );

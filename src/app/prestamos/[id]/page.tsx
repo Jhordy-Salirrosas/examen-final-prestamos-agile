@@ -133,7 +133,7 @@ export default async function DetallePrestamo({
       <div className="grid2" style={{ gridTemplateColumns: "minmax(0, 3fr) minmax(320px, 2fr)" }}>
         <div className="panel">
           <h2>Cronograma y estado de cuotas</h2>
-          <div className="tabla-scroll">
+          <div className="tabla-marco"><div className="tabla-scroll">
             <table>
               <thead>
                 <tr><th>N.°</th><th>Vence</th><th className="num">Cuota</th><th className="num">Interés</th><th className="num">Capital</th><th className="num">Pagado</th><th className="num">Pendiente</th><th>Situación</th></tr>
@@ -153,7 +153,7 @@ export default async function DetallePrestamo({
                 ))}
               </tbody>
             </table>
-          </div>
+          </div></div>
         </div>
         <div>
           <div className="panel">

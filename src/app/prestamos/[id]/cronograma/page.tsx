@@ -23,15 +23,24 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
       </div>
       <article className="documento">
         <header>
-          <div>
-            <div className="empresa">Préstamos Costa Norte</div>
-            <div className="muted">Agencia {p.agencia}</div>
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <span className="logo-doc">CN</span>
+            <div>
+              <div className="empresa">Préstamos Costa Norte</div>
+              <div className="muted">Agencia {p.agencia} · préstamos personales a sola firma</div>
+            </div>
           </div>
           <div className="derecha">
             <b>CRONOGRAMA DE PAGOS</b>
             <div>Préstamo {p.codigo}</div>
           </div>
         </header>
+        <div className="resumen-doc">
+          <div><span>Monto prestado</span><b>{soles(p.capital)}</b></div>
+          <div><span>Cuota fija</span><b>{soles(p.cuotaFija)}</b></div>
+          <div><span>N.° de cuotas</span><b>{p.plazo}</b></div>
+          <div><span>Total a pagar</span><b>{soles(total)}</b></div>
+        </div>
         <dl className="dl" style={{ marginBottom: 14 }}>
           <dt>Cliente</dt><dd>{p.cliente.nombre}</dd>
           <dt>DNI</dt><dd>{p.cliente.dni}</dd>
@@ -41,6 +50,7 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
           <dt>Tasa</dt><dd>TEA 30 % · tasa efectiva cada 30 días {(TASA_PERIODO * 100).toFixed(4)} %</dd>
           <dt>Total a pagar</dt><dd>{soles(total)} (intereses {soles(intereses)})</dd>
         </dl>
+        <div className="tabla-scroll">
         <table>
           <thead>
             <tr><th>N.°</th><th>Fecha de vencimiento</th><th className="num">Cuota a pagar</th><th className="num">Interés</th><th className="num">Capital</th><th className="num">Saldo capital</th></tr>
@@ -61,6 +71,7 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
             <tr><th colSpan={2}>Totales</th><th className="num">{soles(total)}</th><th className="num">{soles(intereses)}</th><th className="num">{soles(p.capital)}</th><th /></tr>
           </tfoot>
         </table>
+        </div>
         <p style={{ fontSize: 12, marginTop: 14 }}>
           Puede pagar en cualquiera de nuestras agencias (Chimbote, Trujillo, Chiclayo, Piura y Tumbes) en efectivo, Yape o
           transferencia, antes o el mismo día del vencimiento. Pasada la fecha, la cuota genera una mora de {MORA_DIARIA * 100} % diario
