@@ -1,0 +1,354 @@
+// Reglas del negocio de préstamos (funciones puras, sin base de datos).
+// Todos los montos se manejan en CÉNTIMOS (enteros) para evitar errores de redondeo.
+
+import { diferenciaDias, finDeMes, mismoMes, sumarDias, type Fecha } from "./fechas";
+
+export const TEA = 0.3; // 30 % tasa efectiva anual
+export const DIAS_ENTRE_CUOTAS = 30; // vencimientos cada 30 días
+/** Tasa efectiva de 30 días equivalente a la TEA (año comercial de 360 días). */
+export const TASA_PERIODO = Math.pow(1 + TEA, DIAS_ENTRE_CUOTAS / 360) - 1;
+export const PLAZO_MIN = 1; // meses
+export const PLAZO_MAX = 60; // 5 años
+export const MONTO_MIN = 100; // S/ 1.00 (sin monto mínimo real: se permiten pruebas con pocos soles)
+export const TOPE_CAPITAL = 1_000_000; // S/ 10 000 de capital por cliente (evita reporte ROS a la SBS)
+export const MORA_DIARIA = 0.01; // 1 % diario sobre la deuda atrasada
+export const DIAS_PARA_EXTRAJUDICIAL = 365; // un año moroso sin ningún abono
+export const DIAS_SEMANA = 7; // "vence esta semana" = en los próximos 7 días
+
+export type Centimos = number;
+export type EstadoPrestamo = "vigente" | "moroso" | "extrajudicial" | "pagado";
+export type Color = "rojo" | "amarillo" | "verde" | "negro" | "morado" | "ninguno";
+export type MedioPago = "efectivo" | "yape" | "transferencia";
+export const MEDIOS_PAGO: MedioPago[] = ["efectivo", "yape", "transferencia"];
+
+export interface CuotaPlan {
+  numero: number;
+  vencimiento: Fecha;
+  cuota: Centimos; // capital + interés
+  interes: Centimos;
+  amortizacion: Centimos;
+  saldo: Centimos; // saldo de capital después de pagar esta cuota
+}
+
+export interface PagoHistorico {
+  id: number;
+  fecha: Fecha;
+  monto: Centimos;
+}
+
+export interface CuotaEstado extends CuotaPlan {
+  pagado: Centimos;
+  pendiente: Centimos;
+  situacion: "pagada" | "parcial" | "pendiente" | "vencida";
+  diasAtraso: number;
+}
+
+export interface AplicacionPago {
+  monto: Centimos;
+  mora: Centimos; // parte del pago que cubrió mora
+  cuotas: { numero: number; monto: Centimos; completa: boolean }[];
+  moraDetenidaHasta: Fecha | null; // si fue amortización parcial de deuda atrasada
+}
+
+export interface Evaluacion {
+  hoy: Fecha;
+  cuotas: CuotaEstado[];
+  estado: EstadoPrestamo;
+  color: Color;
+  moraPendiente: Centimos;
+  moraGenerada: Centimos;
+  moraPagada: Centimos;
+  totalPagado: Centimos;
+  deudaVencida: Centimos; // cuotas vencidas sin pagar (sin mora)
+  saldoCuotas: Centimos; // todas las cuotas por pagar
+  totalCancelar: Centimos; // saldoCuotas + moraPendiente
+  diasAtraso: number;
+  proximaCuota: CuotaEstado | null;
+  moraDetenidaHasta: Fecha | null; // la mora está suspendida hasta esta fecha (inclusive)
+  extrajudicialDesde: Fecha | null;
+  ultimoPago: Fecha | null;
+  aplicaciones: Map<number, AplicacionPago>;
+}
+
+export const redondear = (n: number) => Math.round(n);
+
+/** Cronograma de pagos: método francés (cuota fija), cuotas cada 30 días. */
+export function generarCronograma(capital: Centimos, plazo: number, fecha: Fecha): CuotaPlan[] {
+  const i = TASA_PERIODO;
+  const cuotaFija = redondear((capital * i) / (1 - Math.pow(1 + i, -plazo)));
+  const plan: CuotaPlan[] = [];
+  let saldo = capital;
+  for (let n = 1; n <= plazo; n++) {
+    const interes = redondear(saldo * i);
+    let amortizacion = Math.max(0, cuotaFija - interes);
+    if (n === plazo || amortizacion > saldo) amortizacion = saldo;
+    saldo -= amortizacion;
+    plan.push({
+      numero: n,
+      vencimiento: sumarDias(fecha, DIAS_ENTRE_CUOTAS * n),
+      cuota: amortizacion + interes,
+      interes,
+      amortizacion,
+      saldo,
+    });
+  }
+  return plan;
+}
+
+/**
+ * Reproduce la historia del préstamo día a día hasta `hoy`:
+ *  - Mora de 1 % diario sobre la deuda atrasada (cuotas vencidas impagas).
+ *  - Cada pago se aplica primero a la mora y luego a la cuota más antigua (adelanto en orden).
+ *  - Si un pago amortiza solo una parte de la deuda atrasada, la mora se detiene el resto
+ *    de ese mes calendario y desde el 1.° del mes siguiente vuelve a correr sobre el saldo.
+ *  - Un año moroso sin ningún abono convierte el préstamo en extrajudicial.
+ * `pagoNuevo` permite simular (o registrar) un pago con fecha `hoy`.
+ */
+export function evaluarPrestamo(
+  plan: CuotaPlan[],
+  pagos: PagoHistorico[],
+  hoy: Fecha,
+  pagoNuevo?: Centimos,
+): Evaluacion {
+  const pagado = plan.map(() => 0);
+  let mora = 0;
+  let moraGenerada = 0;
+  let moraPagada = 0;
+  let totalPagado = 0;
+  let moraDetenidaHasta = null as Fecha | null;
+  let ultimoPago = null as Fecha | null;
+  let extrajudicialDesde = null as Fecha | null;
+  const aplicaciones = new Map<number, AplicacionPago>();
+
+  const lista = pagos
+    .filter((p) => p.fecha <= hoy)
+    .sort((a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha < b.fecha ? -1 : 1));
+  if (pagoNuevo !== undefined) lista.push({ id: -1, fecha: hoy, monto: pagoNuevo });
+
+  /** Deuda atrasada al día `d`: cuotas con vencimiento anterior a `d` sin pagar. */
+  const deudaAtrasada = (d: Fecha) => {
+    let s = 0;
+    for (let k = 0; k < plan.length && plan[k].vencimiento < d; k++) s += plan[k].cuota - pagado[k];
+    return s;
+  };
+  const cuotaMasAntiguaImpaga = (d: Fecha) => {
+    for (let k = 0; k < plan.length && plan[k].vencimiento < d; k++) if (pagado[k] < plan[k].cuota) return plan[k];
+    return null;
+  };
+
+  const aplicar = (p: PagoHistorico) => {
+    const antes = deudaAtrasada(p.fecha);
+    let resto = p.monto;
+    const aMora = Math.min(resto, mora);
+    mora -= aMora;
+    moraPagada += aMora;
+    resto -= aMora;
+    const detalle: AplicacionPago["cuotas"] = [];
+    for (let k = 0; k < plan.length && resto > 0; k++) {
+      const falta = plan[k].cuota - pagado[k];
+      if (falta <= 0) continue;
+      const abono = Math.min(resto, falta);
+      pagado[k] += abono;
+      resto -= abono;
+      detalle.push({ numero: plan[k].numero, monto: abono, completa: pagado[k] >= plan[k].cuota });
+    }
+    totalPagado += p.monto - resto;
+    ultimoPago = p.fecha;
+    let detenida: Fecha | null = null;
+    if (antes > 0 && deudaAtrasada(p.fecha) > 0) {
+      detenida = finDeMes(p.fecha);
+      moraDetenidaHasta = detenida;
+    }
+    aplicaciones.set(p.id, { monto: p.monto - resto, mora: aMora, cuotas: detalle, moraDetenidaHasta: detenida });
+  };
+
+  let j = 0;
+  // Pagos hechos hasta el primer vencimiento: no puede haber mora todavía.
+  const inicioMora = plan.length ? plan[0].vencimiento : hoy;
+  while (j < lista.length && lista[j].fecha <= inicioMora) aplicar(lista[j++]);
+
+  for (let d = sumarDias(inicioMora, 1); d <= hoy; d = sumarDias(d, 1)) {
+    const atrasada = deudaAtrasada(d);
+    if (atrasada > 0) {
+      if (!(moraDetenidaHasta && d <= moraDetenidaHasta)) {
+        const diaria = redondear(atrasada * MORA_DIARIA);
+        mora += diaria;
+        moraGenerada += diaria;
+      }
+      if (!extrajudicialDesde) {
+        const antigua = cuotaMasAntiguaImpaga(d)!;
+        const referencia = ultimoPago && ultimoPago > antigua.vencimiento ? ultimoPago : antigua.vencimiento;
+        if (diferenciaDias(referencia, d) >= DIAS_PARA_EXTRAJUDICIAL) extrajudicialDesde = d;
+      }
+    }
+    while (j < lista.length && lista[j].fecha <= d) aplicar(lista[j++]);
+  }
+  while (j < lista.length) aplicar(lista[j++]); // (solo si hoy < primer vencimiento)
+
+  const cuotas: CuotaEstado[] = plan.map((c, k) => {
+    const pendiente = c.cuota - pagado[k];
+    const vencida = pendiente > 0 && c.vencimiento < hoy;
+    return {
+      ...c,
+      pagado: pagado[k],
+      pendiente,
+      situacion: pendiente <= 0 ? "pagada" : vencida ? "vencida" : pagado[k] > 0 ? "parcial" : "pendiente",
+      diasAtraso: vencida ? diferenciaDias(c.vencimiento, hoy) : 0,
+    };
+  });
+  const saldoCuotas = cuotas.reduce((s, c) => s + c.pendiente, 0);
+  const deudaVencida = cuotas.filter((c) => c.situacion === "vencida").reduce((s, c) => s + c.pendiente, 0);
+  const proximaCuota = cuotas.find((c) => c.pendiente > 0) ?? null;
+  const diasAtraso = proximaCuota && proximaCuota.vencimiento < hoy ? diferenciaDias(proximaCuota.vencimiento, hoy) : 0;
+
+  let estado: EstadoPrestamo;
+  if (saldoCuotas === 0 && mora === 0) estado = "pagado";
+  else if (extrajudicialDesde) estado = "extrajudicial";
+  else if (deudaVencida > 0) estado = "moroso";
+  else estado = "vigente";
+
+  const md = moraDetenidaHasta as Fecha | null;
+  return {
+    hoy,
+    cuotas,
+    estado,
+    color: colorDe(estado, proximaCuota, hoy),
+    moraPendiente: mora,
+    moraGenerada,
+    moraPagada,
+    totalPagado,
+    deudaVencida,
+    saldoCuotas,
+    totalCancelar: saldoCuotas + mora,
+    diasAtraso,
+    proximaCuota,
+    moraDetenidaHasta: md && md >= hoy && deudaVencida > 0 ? md : null,
+    extrajudicialDesde,
+    ultimoPago,
+    aplicaciones,
+  };
+}
+
+export function colorDe(estado: EstadoPrestamo, proxima: CuotaPlan | null, hoy: Fecha): Color {
+  if (estado === "pagado") return "negro";
+  if (estado === "extrajudicial") return "morado";
+  if (estado === "moroso") return "rojo";
+  if (proxima) {
+    const dias = diferenciaDias(hoy, proxima.vencimiento);
+    if (dias === 0) return "amarillo";
+    if (dias > 0 && dias <= DIAS_SEMANA) return "verde";
+  }
+  return "ninguno";
+}
+
+/** Préstamos que se muestran sin buscar: vigentes del mes actual (o que vencen esta semana) + morosos. */
+export function visibleEnVistaInicial(ev: Evaluacion): boolean {
+  if (ev.estado === "moroso") return true;
+  if (ev.estado !== "vigente") return false; // pagados y extrajudiciales solo al buscar
+  if (ev.color === "amarillo" || ev.color === "verde") return true;
+  return ev.cuotas.some((c) => c.pendiente > 0 && mismoMes(c.vencimiento, ev.hoy));
+}
+
+// ---------- Validaciones para otorgar un préstamo ----------
+
+export interface PersonaReniec {
+  dni: string;
+  nombres: string;
+  apellido_paterno: string;
+  apellido_materno: string;
+  nacionalidad: string;
+  fecha_caducidad: Fecha | null; // null = no caduca (mayores de 60)
+  fallecido: boolean;
+}
+
+export function nombreCompleto(p: Pick<PersonaReniec, "nombres" | "apellido_paterno" | "apellido_materno">) {
+  return `${p.nombres} ${p.apellido_paterno} ${p.apellido_materno}`.replace(/\s+/g, " ").trim();
+}
+
+export const DNI_VALIDO = /^\d{8}$/;
+
+/** Verifica la identidad del cliente contra el padrón: nacional, DNI vigente y no fallecido. */
+export function verificarIdentidad(persona: PersonaReniec | null, hoy: Fecha): string[] {
+  if (!persona) return ["El DNI no existe en el padrón RENIEC: no se puede identificar al cliente."];
+  const errores: string[] = [];
+  if (persona.nacionalidad.toUpperCase() !== "PERUANA")
+    errores.push("Solo se presta a ciudadanos peruanos (no carné de extranjería, pasaporte ni extranjeros).");
+  if (persona.fallecido) errores.push("El titular del DNI figura como FALLECIDO en RENIEC.");
+  if (persona.fecha_caducidad && persona.fecha_caducidad < hoy)
+    errores.push(`El DNI está CADUCADO (venció el ${persona.fecha_caducidad.split("-").reverse().join("/")}).`);
+  return errores;
+}
+
+export interface ResumenCliente {
+  estado: "nuevo" | "al_dia" | "moroso" | "extrajudicial";
+  capitalVigente: Centimos; // capital de préstamos aún no cancelados
+  cupoDisponible: Centimos;
+}
+
+export function resumirCliente(prestamos: { capital: Centimos; ev: Evaluacion }[]): ResumenCliente {
+  const vivos = prestamos.filter((p) => p.ev.estado !== "pagado");
+  const capitalVigente = vivos.reduce((s, p) => s + p.capital, 0);
+  const estado = prestamos.length === 0
+    ? "nuevo"
+    : vivos.some((p) => p.ev.estado === "extrajudicial")
+      ? "extrajudicial"
+      : vivos.some((p) => p.ev.estado === "moroso")
+        ? "moroso"
+        : "al_dia";
+  return { estado, capitalVigente, cupoDisponible: Math.max(0, TOPE_CAPITAL - capitalVigente) };
+}
+
+export interface SolicitudPrestamo {
+  monto: Centimos;
+  plazo: number;
+  fecha: Fecha;
+}
+
+export function validarSolicitud(s: SolicitudPrestamo, cliente: ResumenCliente, hoy: Fecha): string[] {
+  const errores: string[] = [];
+  if (!Number.isInteger(s.monto) || s.monto < MONTO_MIN) errores.push("El monto debe ser de al menos S/ 1.00.");
+  if (s.monto > TOPE_CAPITAL) errores.push("El monto máximo por préstamo es S/ 10 000.00.");
+  if (!Number.isInteger(s.plazo) || s.plazo < PLAZO_MIN || s.plazo > PLAZO_MAX)
+    errores.push("El plazo debe ser de 1 a 60 meses (mínimo un mes, máximo cinco años).");
+  if (s.fecha > hoy) errores.push("La fecha del préstamo no puede ser posterior a la fecha actual.");
+  if (cliente.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo hasta ponerse al día.");
+  if (cliente.estado === "extrajudicial") errores.push("El cliente está en EXTRAJUDICIAL: no puede recibir otro préstamo.");
+  if (s.monto <= TOPE_CAPITAL && cliente.capitalVigente + s.monto > TOPE_CAPITAL)
+    errores.push(
+      `Supera el tope de S/ 10 000 de capital por cliente: ya tiene ${soles(cliente.capitalVigente)} vigentes; ` +
+        `como máximo se le puede prestar ${soles(cliente.cupoDisponible)}.`,
+    );
+  return errores;
+}
+
+export function validarPago(ev: Evaluacion, monto: Centimos): string[] {
+  const errores: string[] = [];
+  if (ev.estado === "pagado") errores.push("El préstamo ya está cancelado.");
+  if (ev.estado === "extrajudicial")
+    errores.push("El préstamo está en EXTRAJUDICIAL: la cobranza la realiza la firma de abogados, no la agencia.");
+  if (!Number.isInteger(monto) || monto <= 0) errores.push("Ingrese un monto mayor a cero.");
+  if (monto > ev.totalCancelar)
+    errores.push(`El monto excede la deuda total del préstamo (${soles(ev.totalCancelar)}). No hay pagos en exceso.`);
+  if (ev.ultimoPago && ev.ultimoPago > ev.hoy)
+    errores.push("Existe un pago registrado con fecha posterior a la fecha actual simulada.");
+  return errores;
+}
+
+// ---------- Formato ----------
+
+export function soles(c: Centimos): string {
+  const s = (Math.abs(c) / 100).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${c < 0 ? "-" : ""}S/ ${s}`;
+}
+
+export function aCentimos(valor: string | number): Centimos {
+  const n = typeof valor === "number" ? valor : Number(String(valor).replace(",", ".").trim());
+  return Number.isFinite(n) ? Math.round(n * 100) : NaN;
+}
+
+export const ETIQUETA_ESTADO: Record<EstadoPrestamo, string> = {
+  vigente: "Vigente",
+  moroso: "Moroso",
+  extrajudicial: "Extrajudicial",
+  pagado: "Pagado",
+};

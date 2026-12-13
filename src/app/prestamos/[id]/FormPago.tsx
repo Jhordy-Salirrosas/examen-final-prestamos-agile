@@ -1,0 +1,113 @@
+"use client";
+
+import { useActionState, useMemo, useState } from "react";
+import { pagar } from "../../acciones";
+import { Errores } from "../../componentes/ui";
+import { formatoFecha } from "@/lib/fechas";
+import { aCentimos, evaluarPrestamo, soles, validarPago, type CuotaPlan, type PagoHistorico } from "@/lib/negocio";
+import type { Agencia } from "@/lib/repositorio";
+
+export default function FormPago(props: {
+  prestamoId: number;
+  plan: CuotaPlan[];
+  pagos: PagoHistorico[];
+  hoy: string;
+  agencias: Agencia[];
+  agenciaUsuario: number | null;
+  agenciaPrestamo: string;
+}) {
+  const { prestamoId, plan, pagos, hoy, agencias, agenciaUsuario, agenciaPrestamo } = props;
+  const [estado, accion, enviando] = useActionState(pagar, { errores: [] });
+  const [monto, setMonto] = useState("");
+  const [medio, setMedio] = useState("efectivo");
+  const ev = useMemo(() => evaluarPrestamo(plan, pagos, hoy), [plan, pagos, hoy]);
+  const centimos = aCentimos(monto);
+  const errores = monto ? validarPago(ev, centimos) : [];
+  const simulacion = useMemo(
+    () => (monto && errores.length === 0 ? evaluarPrestamo(plan, pagos, hoy, centimos) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [monto, plan, pagos, hoy],
+  );
+  const ap = simulacion?.aplicaciones.get(-1);
+
+  if (ev.estado === "pagado") return <div className="alerta ok">Préstamo cancelado. No tiene deuda pendiente.</div>;
+  if (ev.estado === "extrajudicial")
+    return <div className="alerta error">En extrajudicial: la agencia no recibe pagos, la cobranza es de la firma de abogados.</div>;
+
+  const pendientes = ev.cuotas.filter((c) => c.pendiente > 0);
+  const atajos: [string, number][] = [];
+  if (ev.deudaVencida > 0) atajos.push(["Ponerse al día (vencido + mora)", ev.deudaVencida + ev.moraPendiente]);
+  if (pendientes[0]) atajos.push([`Cuota ${pendientes[0].numero}${ev.moraPendiente ? " + mora" : ""}`, pendientes[0].pendiente + ev.moraPendiente]);
+  if (pendientes.length > 1) {
+    const dos = pendientes.slice(0, 2).reduce((s, c) => s + c.pendiente, 0) + ev.moraPendiente;
+    atajos.push(["Adelantar 2 cuotas", dos]);
+  }
+  atajos.push(["Cancelar todo", ev.totalCancelar]);
+
+  return (
+    <form action={accion}>
+      <input type="hidden" name="prestamo" value={prestamoId} />
+      <p className="muted" style={{ marginTop: 0 }}>
+        El pago se aplica primero a la mora y luego a la cuota más antigua; el excedente adelanta las siguientes cuotas
+        (sin refinanciamiento ni descuento de intereses).
+      </p>
+      <div className="fila" style={{ marginBottom: 8 }}>
+        {atajos.map(([t, v]) => (
+          <button key={t} type="button" className="sec chico" onClick={() => setMonto((v / 100).toFixed(2))}>
+            {t}: {soles(v)}
+          </button>
+        ))}
+      </div>
+      <div className="fila">
+        <div className="campo">
+          <label htmlFor="monto-pago">Monto (S/)</label>
+          <input id="monto-pago" name="monto" type="number" step="0.01" min="0.01" required value={monto} onChange={(e) => setMonto(e.target.value)} />
+        </div>
+        <div className="campo">
+          <label htmlFor="medio">Medio de pago</label>
+          <select id="medio" name="medio" value={medio} onChange={(e) => setMedio(e.target.value)}>
+            <option value="efectivo">Efectivo</option>
+            <option value="yape">Yape</option>
+            <option value="transferencia">Transferencia</option>
+          </select>
+        </div>
+        {medio !== "efectivo" && (
+          <div className="campo">
+            <label htmlFor="nro_operacion">N.° de operación</label>
+            <input id="nro_operacion" name="nro_operacion" required maxLength={30} placeholder={medio === "yape" ? "Código de Yape" : "N.° de transferencia"} />
+          </div>
+        )}
+        <div className="campo">
+          <label htmlFor="agencia-pago">Agencia que cobra</label>
+          {agenciaUsuario ? (
+            <input readOnly value={agencias.find((a) => a.id === agenciaUsuario)?.nombre} />
+          ) : (
+            <select id="agencia-pago" name="agencia" required defaultValue="">
+              <option value="" disabled>Seleccione…</option>
+              {agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+            </select>
+          )}
+          <small>Préstamo de {agenciaPrestamo}: se puede pagar en cualquier agencia.</small>
+        </div>
+      </div>
+      <Errores errores={errores} />
+      {ap && simulacion && (
+        <div className="alerta info">
+          <b>Aplicación del pago al {formatoFecha(hoy)}:</b>
+          <ul>
+            {ap.mora > 0 && <li>Mora: {soles(ap.mora)}</li>}
+            {ap.cuotas.map((c) => (
+              <li key={c.numero}>Cuota {c.numero}: {soles(c.monto)} {c.completa ? "(cancelada)" : "(parcial)"}</li>
+            ))}
+            <li>Saldo después del pago: <b>{soles(simulacion.totalCancelar)}</b></li>
+            {ap.moraDetenidaHasta && <li>Amortización parcial: la mora se detiene hasta el {formatoFecha(ap.moraDetenidaHasta)}.</li>}
+          </ul>
+        </div>
+      )}
+      <Errores errores={estado.errores} />
+      <button type="submit" disabled={enviando || !monto || errores.length > 0}>
+        {enviando ? "Registrando…" : "Registrar pago y emitir comprobante"}
+      </button>
+    </form>
+  );
+}

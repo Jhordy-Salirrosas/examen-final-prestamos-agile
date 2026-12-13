@@ -1,0 +1,361 @@
+// Acceso a datos (Supabase Postgres) + operaciones transaccionales del negocio.
+import type postgres from "postgres";
+import type { Fecha } from "./fechas";
+import {
+  aCentimos,
+  evaluarPrestamo,
+  generarCronograma,
+  nombreCompleto,
+  resumirCliente,
+  soles,
+  validarPago,
+  validarSolicitud,
+  verificarIdentidad,
+  type Centimos,
+  type CuotaPlan,
+  type Evaluacion,
+  type MedioPago,
+  type PersonaReniec,
+  type ResumenCliente,
+} from "./negocio";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Q = postgres.Sql<any>;
+
+export class ErrorNegocio extends Error {
+  constructor(public errores: string[]) {
+    super(errores.join(" "));
+  }
+}
+
+export interface Agencia { id: number; nombre: string; serie: string }
+export interface Usuario { id: number; nombre: string; rol: "asesor" | "gerente"; agencia_id: number | null; agencia: string | null }
+
+export interface PagoFila {
+  id: number;
+  fecha: Fecha;
+  monto: Centimos;
+  monto_mora: Centimos;
+  monto_cuotas: Centimos;
+  medio: MedioPago;
+  nro_operacion: string | null;
+  comprobante: string;
+  agencia: string;
+  agencia_id: number;
+}
+
+export interface PrestamoCompleto {
+  id: number;
+  codigo: string;
+  fecha: Fecha;
+  capital: Centimos;
+  plazo: number;
+  cuotaFija: Centimos;
+  agenciaId: number;
+  agencia: string;
+  asesor: string;
+  cliente: { id: number; dni: string; nombre: string; telefono: string | null };
+  plan: CuotaPlan[];
+  pagos: PagoFila[];
+  ev: Evaluacion;
+}
+
+export const codigoPrestamo = (id: number) => `P-${String(id).padStart(5, "0")}`;
+
+export async function listarAgencias(q: Q): Promise<Agencia[]> {
+  return q<Agencia[]>`select id, nombre, serie from agencias order by id`;
+}
+
+export async function listarUsuarios(q: Q): Promise<Usuario[]> {
+  return q<Usuario[]>`
+    select u.id, u.nombre, u.rol, u.agencia_id, a.nombre as agencia
+    from usuarios u left join agencias a on a.id = u.agencia_id order by u.id`;
+}
+
+interface FiltroCarga { prestamoId?: number; clienteId?: number; dni?: string }
+
+/** Carga préstamos con su cronograma y pagos, y los evalúa a la fecha `hoy`. */
+export async function cargarPrestamos(q: Q, hoy: Fecha, f: FiltroCarga = {}): Promise<PrestamoCompleto[]> {
+  const cond = f.prestamoId
+    ? q`where p.id = ${f.prestamoId}`
+    : f.clienteId
+      ? q`where p.cliente_id = ${f.clienteId}`
+      : f.dni
+        ? q`where c.dni = ${f.dni}`
+        : q``;
+  const filas = await q`
+    select p.id, p.fecha, p.capital, p.plazo_meses, p.cuota_fija, p.agencia_id, a.nombre as agencia,
+           u.nombre as asesor, c.id as cliente_id, c.dni, c.nombres, c.apellido_paterno, c.apellido_materno, c.telefono
+    from prestamos p
+    join clientes c on c.id = p.cliente_id
+    join agencias a on a.id = p.agencia_id
+    join usuarios u on u.id = p.usuario_id
+    ${cond}
+    order by p.id`;
+  if (filas.length === 0) return [];
+  const ids = filas.map((r) => Number(r.id));
+  const [cuotas, pagos] = await Promise.all([
+    q`select prestamo_id, numero, vencimiento, cuota, interes, amortizacion, saldo
+      from cuotas where prestamo_id = any(${ids}) order by prestamo_id, numero`,
+    q`select g.id, g.prestamo_id, g.fecha, g.monto, g.monto_mora, g.monto_cuotas, g.medio, g.nro_operacion,
+             g.comprobante, g.agencia_id, a.nombre as agencia
+      from pagos g join agencias a on a.id = g.agencia_id
+      where g.prestamo_id = any(${ids}) order by g.fecha, g.id`,
+  ]);
+  const planes = new Map<number, CuotaPlan[]>();
+  for (const c of cuotas) {
+    const k = Number(c.prestamo_id);
+    if (!planes.has(k)) planes.set(k, []);
+    planes.get(k)!.push({
+      numero: c.numero,
+      vencimiento: c.vencimiento,
+      cuota: aCentimos(c.cuota),
+      interes: aCentimos(c.interes),
+      amortizacion: aCentimos(c.amortizacion),
+      saldo: aCentimos(c.saldo),
+    });
+  }
+  const pagosPor = new Map<number, PagoFila[]>();
+  for (const g of pagos) {
+    const k = Number(g.prestamo_id);
+    if (!pagosPor.has(k)) pagosPor.set(k, []);
+    pagosPor.get(k)!.push({
+      id: Number(g.id),
+      fecha: g.fecha,
+      monto: aCentimos(g.monto),
+      monto_mora: aCentimos(g.monto_mora),
+      monto_cuotas: aCentimos(g.monto_cuotas),
+      medio: g.medio,
+      nro_operacion: g.nro_operacion,
+      comprobante: g.comprobante,
+      agencia: g.agencia,
+      agencia_id: g.agencia_id,
+    });
+  }
+  return filas.map((r) => {
+    const id = Number(r.id);
+    const plan = planes.get(id) ?? [];
+    const pg = pagosPor.get(id) ?? [];
+    return {
+      id,
+      codigo: codigoPrestamo(id),
+      fecha: r.fecha,
+      capital: aCentimos(r.capital),
+      plazo: r.plazo_meses,
+      cuotaFija: aCentimos(r.cuota_fija),
+      agenciaId: r.agencia_id,
+      agencia: r.agencia,
+      asesor: r.asesor,
+      cliente: {
+        id: Number(r.cliente_id),
+        dni: r.dni,
+        nombre: nombreCompleto(r as unknown as PersonaReniec),
+        telefono: r.telefono,
+      },
+      plan,
+      pagos: pg,
+      ev: evaluarPrestamo(plan, pg.map((p) => ({ id: p.id, fecha: p.fecha, monto: p.monto })), hoy),
+    };
+  });
+}
+
+export async function buscarPersona(q: Q, dni: string): Promise<PersonaReniec | null> {
+  const [p] = await q<PersonaReniec[]>`
+    select dni, nombres, apellido_paterno, apellido_materno, nacionalidad, fecha_caducidad, fallecido
+    from padron_reniec where dni = ${dni}`;
+  return p ?? null;
+}
+
+export async function resumenClientePorDni(q: Q, dni: string, hoy: Fecha) {
+  const prestamos = await cargarPrestamos(q, hoy, { dni });
+  return { prestamos, resumen: resumirCliente(prestamos) as ResumenCliente };
+}
+
+export interface DatosNuevoPrestamo {
+  dni: string;
+  monto: Centimos;
+  plazo: number;
+  fecha: Fecha;
+  telefono?: string;
+  direccion?: string;
+  usuarioId: number;
+  agenciaId: number;
+}
+
+/** Otorga un préstamo validando identidad, morosidad y el tope de S/ 10 000 (transacción). */
+export async function otorgarPrestamo(sql: Q, d: DatosNuevoPrestamo, hoy: Fecha): Promise<number> {
+  return (await sql.begin(async (tx) => {
+    const q = tx as unknown as Q;
+    const persona = await buscarPersona(q, d.dni);
+    const errId = verificarIdentidad(persona, hoy);
+    if (errId.length) throw new ErrorNegocio(errId);
+    const p = persona!;
+    // El nombre se copia del padrón: nunca se digita (evita errores de tildes o letras).
+    const [cli] = await q`
+      insert into clientes (dni, nombres, apellido_paterno, apellido_materno, telefono, direccion)
+      values (${p.dni}, ${p.nombres}, ${p.apellido_paterno}, ${p.apellido_materno}, ${d.telefono || null}, ${d.direccion || null})
+      on conflict (dni) do update set
+        nombres = excluded.nombres, apellido_paterno = excluded.apellido_paterno,
+        apellido_materno = excluded.apellido_materno,
+        telefono = coalesce(excluded.telefono, clientes.telefono),
+        direccion = coalesce(excluded.direccion, clientes.direccion)
+      returning id`;
+    await q`select id from clientes where id = ${cli.id} for update`; // serializa préstamos del mismo cliente
+    const previos = await cargarPrestamos(q, hoy, { clienteId: Number(cli.id) });
+    const errores = validarSolicitud({ monto: d.monto, plazo: d.plazo, fecha: d.fecha }, resumirCliente(previos), hoy);
+    if (errores.length) throw new ErrorNegocio(errores);
+    const plan = generarCronograma(d.monto, d.plazo, d.fecha);
+    const [pr] = await q`
+      insert into prestamos (cliente_id, agencia_id, usuario_id, fecha, capital, plazo_meses, cuota_fija)
+      values (${cli.id}, ${d.agenciaId}, ${d.usuarioId}, ${d.fecha}, ${d.monto / 100}, ${d.plazo}, ${plan[0].cuota / 100})
+      returning id`;
+    const filas = plan.map((c) => ({
+      prestamo_id: pr.id,
+      numero: c.numero,
+      vencimiento: c.vencimiento,
+      cuota: c.cuota / 100,
+      interes: c.interes / 100,
+      amortizacion: c.amortizacion / 100,
+      saldo: c.saldo / 100,
+    }));
+    await q`insert into cuotas ${q(filas)}`;
+    return Number(pr.id);
+  })) as number;
+}
+
+export interface DatosPago {
+  prestamoId: number;
+  monto: Centimos;
+  medio: MedioPago;
+  nroOperacion?: string;
+  usuarioId: number;
+  agenciaId: number;
+}
+
+/** Registra un pago en cualquier agencia: mora primero, luego la cuota más antigua. */
+export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<number> {
+  return (await sql.begin(async (tx) => {
+    const q = tx as unknown as Q;
+    const [bloqueo] = await q`select id from prestamos where id = ${d.prestamoId} for update`;
+    if (!bloqueo) throw new ErrorNegocio(["El préstamo no existe."]);
+    if (d.medio !== "efectivo" && !d.nroOperacion?.trim())
+      throw new ErrorNegocio([`Ingrese el número de operación de ${d.medio === "yape" ? "Yape" : "la transferencia"}.`]);
+    const [pr] = await cargarPrestamos(q, hoy, { prestamoId: d.prestamoId });
+    const historico = pr.pagos.map((p) => ({ id: p.id, fecha: p.fecha, monto: p.monto }));
+    if (pr.pagos.some((p) => p.fecha > hoy))
+      throw new ErrorNegocio(["Hay pagos con fecha posterior a la fecha actual simulada: avance la fecha para registrar."]);
+    if (hoy < pr.fecha) throw new ErrorNegocio(["La fecha actual es anterior al desembolso del préstamo."]);
+    const errores = validarPago(pr.ev, d.monto);
+    if (errores.length) throw new ErrorNegocio(errores);
+    const despues = evaluarPrestamo(pr.plan, historico, hoy, d.monto);
+    const ap = despues.aplicaciones.get(-1)!;
+    const [{ serie }] = await q`select serie from agencias where id = ${d.agenciaId}`;
+    const [{ n }] = await q`select nextval('comprobante_seq') as n`;
+    const comprobante = `${serie}-${String(n).padStart(8, "0")}`;
+    const detalle = {
+      cuotas: ap.cuotas.map((c) => ({
+        ...c,
+        vencimiento: pr.plan.find((x) => x.numero === c.numero)!.vencimiento,
+        cuota: pr.plan.find((x) => x.numero === c.numero)!.cuota,
+      })),
+      mora: ap.mora,
+      deudaAntes: pr.ev.totalCancelar,
+      moraAntes: pr.ev.moraPendiente,
+      saldoDespues: despues.totalCancelar,
+      estadoDespues: despues.estado,
+      proximaCuota: despues.proximaCuota
+        ? { numero: despues.proximaCuota.numero, vencimiento: despues.proximaCuota.vencimiento, pendiente: despues.proximaCuota.pendiente }
+        : null,
+      moraDetenidaHasta: ap.moraDetenidaHasta,
+    };
+    const [pg] = await q`
+      insert into pagos (prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, monto_mora, monto_cuotas, comprobante, detalle)
+      values (${d.prestamoId}, ${d.agenciaId}, ${d.usuarioId}, ${hoy}, ${d.medio}, ${d.medio === "efectivo" ? null : d.nroOperacion!.trim()},
+              ${d.monto / 100}, ${ap.mora / 100}, ${(d.monto - ap.mora) / 100}, ${comprobante}, ${q.json(detalle)})
+      returning id`;
+    return Number(pg.id);
+  })) as number;
+}
+
+export interface Comprobante {
+  id: number;
+  comprobante: string;
+  fecha: Fecha;
+  medio: MedioPago;
+  nro_operacion: string | null;
+  monto: Centimos;
+  monto_mora: Centimos;
+  monto_cuotas: Centimos;
+  agencia_pago: string;
+  agencia_prestamo: string;
+  usuario: string;
+  prestamo_id: number;
+  dni: string;
+  cliente: string;
+  capital: Centimos;
+  plazo: number;
+  detalle: {
+    cuotas: { numero: number; monto: Centimos; completa: boolean; vencimiento: Fecha; cuota: Centimos }[];
+    mora: Centimos;
+    deudaAntes: Centimos;
+    moraAntes: Centimos;
+    saldoDespues: Centimos;
+    estadoDespues: string;
+    proximaCuota: { numero: number; vencimiento: Fecha; pendiente: Centimos } | null;
+    moraDetenidaHasta: Fecha | null;
+  };
+  creado_en: string;
+}
+
+export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante | null> {
+  const [r] = await q`
+    select g.id, g.comprobante, g.fecha, g.medio, g.nro_operacion, g.monto, g.monto_mora, g.monto_cuotas, g.detalle,
+           g.creado_en::text as creado_en,
+           ap.nombre as agencia_pago, a.nombre as agencia_prestamo, u.nombre as usuario, p.id as prestamo_id,
+           p.capital, p.plazo_meses, c.dni, c.nombres, c.apellido_paterno, c.apellido_materno
+    from pagos g
+    join prestamos p on p.id = g.prestamo_id
+    join clientes c on c.id = p.cliente_id
+    join agencias ap on ap.id = g.agencia_id
+    join agencias a on a.id = p.agencia_id
+    join usuarios u on u.id = g.usuario_id
+    where g.id = ${id}`;
+  if (!r) return null;
+  return {
+    id: Number(r.id),
+    comprobante: r.comprobante,
+    fecha: r.fecha,
+    medio: r.medio,
+    nro_operacion: r.nro_operacion,
+    monto: aCentimos(r.monto),
+    monto_mora: aCentimos(r.monto_mora),
+    monto_cuotas: aCentimos(r.monto_cuotas),
+    agencia_pago: r.agencia_pago,
+    agencia_prestamo: r.agencia_prestamo,
+    usuario: r.usuario,
+    prestamo_id: Number(r.prestamo_id),
+    dni: r.dni,
+    cliente: nombreCompleto(r as unknown as PersonaReniec),
+    capital: aCentimos(r.capital),
+    plazo: r.plazo_meses,
+    detalle: typeof r.detalle === "string" ? JSON.parse(r.detalle) : r.detalle,
+    creado_en: r.creado_en,
+  };
+}
+
+export async function listarPadron(q: Q) {
+  return q<(PersonaReniec & { fecha_nacimiento: Fecha | null; tiene_prestamos: boolean })[]>`
+    select r.dni, r.nombres, r.apellido_paterno, r.apellido_materno, r.nacionalidad, r.fecha_caducidad,
+           r.fallecido, r.fecha_nacimiento, exists(select 1 from clientes c where c.dni = r.dni) as tiene_prestamos
+    from padron_reniec r order by r.apellido_paterno, r.apellido_materno, r.nombres`;
+}
+
+export function mensajeError(e: unknown): string[] {
+  if (e instanceof ErrorNegocio) return e.errores;
+  const m = e instanceof Error ? e.message : String(e);
+  if (/duplicate key|unique/i.test(m)) return ["El registro ya existe."];
+  console.error(e);
+  return ["Error inesperado al guardar en la base de datos: " + m];
+}
+
+export { soles };

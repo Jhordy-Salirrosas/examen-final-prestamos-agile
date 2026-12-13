@@ -1,0 +1,70 @@
+// Utilidades de fechas. Todas las fechas de negocio son cadenas ISO "AAAA-MM-DD"
+// (sin hora) y se operan en UTC para evitar desfases por zona horaria.
+
+export type Fecha = string;
+
+const MS_DIA = 86_400_000;
+
+export function aDate(f: Fecha): Date {
+  const [a, m, d] = f.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, d));
+}
+
+export function deDate(d: Date): Fecha {
+  return d.toISOString().slice(0, 10);
+}
+
+export function esFechaValida(f: unknown): f is Fecha {
+  if (typeof f !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+  return deDate(aDate(f)) === f;
+}
+
+export function sumarDias(f: Fecha, dias: number): Fecha {
+  return deDate(new Date(aDate(f).getTime() + dias * MS_DIA));
+}
+
+/** Días de `desde` a `hasta` (positivo si `hasta` es posterior). */
+export function diferenciaDias(desde: Fecha, hasta: Fecha): number {
+  return Math.round((aDate(hasta).getTime() - aDate(desde).getTime()) / MS_DIA);
+}
+
+export function finDeMes(f: Fecha): Fecha {
+  const d = aDate(f);
+  return deDate(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)));
+}
+
+export function inicioDeMes(f: Fecha): Fecha {
+  return f.slice(0, 8) + "01";
+}
+
+export function mismoMes(a: Fecha, b: Fecha): boolean {
+  return a.slice(0, 7) === b.slice(0, 7);
+}
+
+/** Fecha real de hoy en Perú (America/Lima). */
+export function hoyLima(): Fecha {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Lima",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+export function formatoFecha(f: Fecha): string {
+  const [a, m, d] = f.split("-");
+  return `${d}/${m}/${a}`;
+}
+
+export function formatoFechaLarga(f: Fecha): string {
+  const d = aDate(f);
+  return `${DIAS[d.getUTCDay()]} ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]} de ${d.getUTCFullYear()}`;
+}
+
+export function nombreMes(f: Fecha): string {
+  const d = aDate(f);
+  return `${MESES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
