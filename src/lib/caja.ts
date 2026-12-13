@@ -44,10 +44,17 @@ export const DENOMINACIONES = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.0
 
 const MONTO_REMESA: Record<number, number> = { 1: 5000, 2: 8000, 3: 5000, 4: 5000, 5: 5000 };
 
-/** Remesa de apertura que bóveda asigna a la agencia para el día (código y monto). */
+/** Precinto de seguridad Hermes asociado a una remesa (derivado del código de remesa). */
+export function precintoHermes(codigoRemesa: string): string {
+  const limpio = codigoRemesa.trim().toUpperCase();
+  return limpio.startsWith("REM-") ? `HER-${limpio.slice(4)}` : `HER-${limpio}`;
+}
+
+/** Remesa de apertura que bóveda asigna a la agencia para el día (código, precinto Hermes y monto). */
 export function remesaApertura(agenciaId: number, serie: string, fecha: Fecha) {
   const [a, m, d] = fecha.split("-");
-  return { codigo: `REM-${serie}-${d}${m}${a.slice(2)}`, monto: Math.round((MONTO_REMESA[agenciaId] ?? 5000) * 100) };
+  const codigo = `REM-${serie}-${d}${m}${a.slice(2)}`;
+  return { codigo, precinto: precintoHermes(codigo), monto: Math.round((MONTO_REMESA[agenciaId] ?? 5000) * 100) };
 }
 
 export const CODIGO_REMESA = /^[A-Z0-9][A-Z0-9-]{3,24}$/;
@@ -95,6 +102,14 @@ export async function listarCajas(q: Q, f: { agenciaId?: number | null; desde?: 
       and (${f.hasta ?? null}::date is null or c.fecha <= ${f.hasta ?? null})
     order by c.fecha desc, c.agencia_id`;
   return filas.map(aCaja);
+}
+
+/** Separa cierres concluidos de cajas aún abiertas para no mezclar la caja abierta de hoy en el historial de cierres. */
+export function separarCierres<T extends Pick<Caja, "estado">>(cajas: T[]): { cerradas: T[]; abiertas: T[] } {
+  return {
+    cerradas: cajas.filter((c) => c.estado === "cerrada"),
+    abiertas: cajas.filter((c) => c.estado === "abierta"),
+  };
 }
 
 export async function movimientosCaja(q: Q, cajaIds: number[]): Promise<(Movimiento & { caja_id: number })[]> {

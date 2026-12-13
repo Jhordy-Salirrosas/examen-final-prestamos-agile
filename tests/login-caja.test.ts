@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { arqueoCaja, edad, evaluarPrestamo, generarCronograma, verificarIdentidad } from "@/lib/negocio";
 import { crearToken, firmarDatos, hashClave, leerDatos, leerToken, verificarClave } from "@/lib/auth";
 import { leerFecha, formatoFecha, sumarDias } from "@/lib/fechas";
-import { remesaApertura } from "@/lib/caja";
+import { precintoHermes, remesaApertura, separarCierres } from "@/lib/caja";
+import { detectarDiscrepanciaPadron } from "@/lib/reniec";
 
 process.env.SESSION_SECRET = "secreto-de-prueba-para-vitest-123";
 const S = (soles: number) => Math.round(soles * 100);
@@ -32,7 +33,7 @@ describe("login: claves y sesión firmada", () => {
   });
 });
 
-describe("identidad: edad 18–80, DNI vigente y fallecido", () => {
+describe("identidad: edad 18–80, DNI vigente, fallecido y discrepancia Decolecta vs padrón", () => {
   const hoy = "2026-12-13";
   const p = { dni: "12345678", nombres: "ANA", apellido_paterno: "PÉREZ", apellido_materno: "RÍOS", nacionalidad: "PERUANA", fecha_caducidad: "2030-01-01", fallecido: false };
   it("calcula la edad cumplida", () => {
@@ -50,6 +51,17 @@ describe("identidad: edad 18–80, DNI vigente y fallecido", () => {
     expect(verificarIdentidad({ ...p, fecha_nacimiento: "1990-01-01", fecha_caducidad: null }, hoy)).toHaveLength(1);
     expect(verificarIdentidad({ ...p, fecha_nacimiento: "1990-01-01", fecha_caducidad: "2026-12-12" }, hoy)[0]).toMatch(/CADUCADO/);
     expect(verificarIdentidad({ ...p, fecha_nacimiento: "1990-01-01", fallecido: true }, hoy).join()).toMatch(/FALLECID/i);
+  });
+  it("detecta discrepancia cuando Decolecta devuelve un nombre distinto al padrón", () => {
+    const padron = { nombres: "JOSÉ", apellido_paterno: "PEÑA", apellido_materno: "ÑAUPARI" };
+    expect(detectarDiscrepanciaPadron(padron, null)).toBeNull();
+    expect(detectarDiscrepanciaPadron({ nombres: "josé", apellido_paterno: "peña", apellido_materno: "ñaupari" }, padron)).toBeNull();
+    expect(
+      detectarDiscrepanciaPadron({ nombres: "CARLOS", apellido_paterno: "RAMÍREZ", apellido_materno: "SOTO" }, padron),
+    ).toEqual({
+      reniec: "CARLOS RAMÍREZ SOTO",
+      padron: "JOSÉ PEÑA ÑAUPARI",
+    });
   });
 });
 
@@ -69,7 +81,7 @@ describe("tope de mora", () => {
   });
 });
 
-describe("caja: arqueo esperado vs declarado", () => {
+describe("caja: arqueo esperado vs declarado, Hermes y separación de cierres", () => {
   it("efectivo esperado = inicial + remesas + cobros en efectivo − envíos − desembolsos", () => {
     const a = arqueoCaja([
       { tipo: "apertura", monto: S(5000), medio: "efectivo" },
@@ -82,8 +94,22 @@ describe("caja: arqueo esperado vs declarado", () => {
     expect(a.esperado).toBe(S(3300.5));
     expect(a.cobrosDigitales).toBe(S(150));
   });
-  it("código de remesa de apertura por agencia y fecha", () => {
-    expect(remesaApertura(2, "B002", "2026-12-13")).toEqual({ codigo: "REM-B002-131226", monto: S(8000) });
+  it("código de remesa y precinto Hermes de apertura por agencia y fecha", () => {
+    expect(remesaApertura(2, "B002", "2026-12-13")).toEqual({
+      codigo: "REM-B002-131226",
+      precinto: "HER-B002-131226",
+      monto: S(8000),
+    });
+    expect(precintoHermes("REM-B001-010526")).toBe("HER-B001-010526");
+  });
+  it("separa cajas cerradas de cajas abiertas hoy sin mezclarlas en cierres", () => {
+    const { cerradas, abiertas } = separarCierres([
+      { id: 1, estado: "abierta" as const },
+      { id: 2, estado: "cerrada" as const },
+      { id: 3, estado: "cerrada" as const },
+    ]);
+    expect(cerradas.map((c) => c.id)).toEqual([2, 3]);
+    expect(abiertas.map((c) => c.id)).toEqual([1]);
   });
 });
 

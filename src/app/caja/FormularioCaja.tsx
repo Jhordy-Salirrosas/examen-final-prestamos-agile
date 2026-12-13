@@ -5,12 +5,18 @@ import { abrirCajaAccion, cerrarCajaAccion, remesaAccion } from "../acciones";
 import { Errores } from "../componentes/ui";
 import { soles } from "@/lib/negocio";
 
-export function FormApertura({ sugerido }: { sugerido: { codigo: string; monto: number } }) {
+export function FormApertura({ sugerido, responsable }: { sugerido: { codigo: string; precinto: string; monto: number }; responsable: string }) {
   const [estado, accion, enviando] = useActionState(abrirCajaAccion, { errores: [] });
   const [codigo, setCodigo] = useState("");
   const [saldo, setSaldo] = useState("");
   return (
     <form action={accion} data-testid="form-apertura">
+      <div className="etiqueta-hermes" data-testid="etiqueta-hermes" style={{ marginBottom: 12 }}>
+        <span className="etiqueta e-hermes">Hermes</span>
+        <span><b>Remesa:</b> <code>{sugerido.codigo}</code></span>
+        <span><b>Precinto:</b> <code>{sugerido.precinto}</code></span>
+        <span><b>Responsable:</b> {responsable}</span>
+      </div>
       <div className="fila">
         <div className="campo">
           <label htmlFor="codigo">Código de remesa</label>
@@ -26,7 +32,7 @@ export function FormApertura({ sugerido }: { sugerido: { codigo: string; monto: 
         </div>
       </div>
       <p className="nota">
-        Para la exposición: bóveda envió hoy la remesa <code>{sugerido.codigo}</code> por <b>{soles(sugerido.monto)}</b>. La clave es la
+        Para la exposición: bóveda envió hoy la remesa Hermes <code>{sugerido.codigo}</code> (precinto <code>{sugerido.precinto}</code>) por <b>{soles(sugerido.monto)}</b>. La clave es la
         misma del login.
       </p>
       <Errores errores={estado.errores} />

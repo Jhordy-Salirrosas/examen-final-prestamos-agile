@@ -107,6 +107,9 @@ code { font-family: ui-monospace, Consolas, monospace; background: #eef2f8; padd
 .punto-alerta { width: 8px; height: 8px; border-radius: 50%; background: #f87171; margin-left: auto; }
 
 /* ---------- Caja ---------- */
+.etiqueta-hermes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; background: #f0f4fb; border: 1px solid #c9d8f0; border-left: 4px solid var(--azul); border-radius: 10px; padding: 9px 14px; margin-bottom: 14px; font-size: 13px; }
+.etiqueta-hermes b { color: var(--azul); }
+.e-hermes { background: var(--azul); color: #fff; }
 .arqueo { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .arqueo .den { display: grid; gap: 3px; border: 1px solid var(--borde); border-radius: 8px; padding: 7px 9px; background: #fafbfd; font-size: 12px; }
 .arqueo .den span { font-weight: 600; color: var(--suave); }

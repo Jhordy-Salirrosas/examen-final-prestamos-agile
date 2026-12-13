@@ -2,9 +2,14 @@
 // DECOLECTA_API_KEY (Vercel), nunca en el repositorio. Si la API falla (sin clave, cupo agotado,
 // error del servidor o tiempo de espera), se usa el padrón local como RESPALDO y se declara así.
 import { buscarPersona, type Q } from "./repositorio";
-import type { PersonaReniec } from "./negocio";
+import { nombreCompleto, type PersonaReniec } from "./negocio";
 
 export type FuenteIdentidad = "reniec" | "local";
+
+export interface DiscrepanciaIdentidad {
+  reniec: string;
+  padron: string;
+}
 
 export type ResultadoReniec =
   | { estado: "encontrado"; fuente: FuenteIdentidad; persona: PersonaReniec; aviso?: string }
@@ -13,6 +18,17 @@ export type ResultadoReniec =
 const URL_API = "https://api.decolecta.com/v1/reniec/dni";
 
 const limpiar = (t: unknown) => String(t ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+
+/** Compara el nombre devuelto por Decolecta (RENIEC) contra el registrado en el padrón local para el mismo DNI. */
+export function detectarDiscrepanciaPadron(
+  reniec: Pick<PersonaReniec, "nombres" | "apellido_paterno" | "apellido_materno">,
+  padron: Pick<PersonaReniec, "nombres" | "apellido_paterno" | "apellido_materno"> | null,
+): DiscrepanciaIdentidad | null {
+  if (!padron) return null;
+  const nombreReniec = limpiar(nombreCompleto(reniec));
+  const nombrePadron = limpiar(nombreCompleto(padron));
+  return nombreReniec !== nombrePadron ? { reniec: nombreReniec, padron: nombrePadron } : null;
+}
 
 /** Detecta (si el plan de la API lo informa) que la persona figura como fallecida. */
 function indicaFallecido(j: Record<string, unknown>): boolean {

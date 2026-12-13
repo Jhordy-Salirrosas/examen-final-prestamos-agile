@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { formatoFecha } from "@/lib/fechas";
 import { soles, type Arqueo } from "@/lib/negocio";
-import { ETIQUETA_MOVIMIENTO, type Caja, type Movimiento } from "@/lib/caja";
+import { ETIQUETA_MOVIMIENTO, precintoHermes, type Caja, type Movimiento } from "@/lib/caja";
 
 const MEDIO: Record<string, string> = { efectivo: "Efectivo", yape: "Yape", transferencia: "Transferencia" };
 const SUMA = new Set(["apertura", "remesa_ingreso", "cobro"]);
@@ -9,11 +9,29 @@ const SUMA = new Set(["apertura", "remesa_ingreso", "cobro"]);
 export const hora = (ts: string) =>
   new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ts));
 
+export function EtiquetaHermes({ codigoRemesa, responsable }: { codigoRemesa: string; responsable: string }) {
+  const precinto = precintoHermes(codigoRemesa);
+  return (
+    <div className="etiqueta-hermes" data-testid="etiqueta-hermes">
+      <span className="etiqueta e-hermes">Hermes</span>
+      <span><b>Remesa:</b> <code>{codigoRemesa}</code></span>
+      <span><b>Precinto:</b> <code>{precinto}</code></span>
+      <span><b>Responsable:</b> {responsable}</span>
+    </div>
+  );
+}
+
 export function ResumenArqueo({ a, caja }: { a: Arqueo; caja?: Caja }) {
   const cerrada = caja?.estado === "cerrada";
   return (
     <section className="kpis" aria-label="Arqueo">
-      <div className="kpi azul"><div className="t"><i className="punto" />Saldo inicial</div><div className="v">{soles(a.saldoInicial)}</div><div className="s">Remesa {caja?.codigo_remesa}</div></div>
+      <div className="kpi azul">
+        <div className="t"><i className="punto" />Saldo inicial</div>
+        <div className="v">{soles(a.saldoInicial)}</div>
+        <div className="s">
+          {caja ? <>Hermes · Remesa {caja.codigo_remesa} · Precinto {precintoHermes(caja.codigo_remesa)}</> : "Remesa de apertura"}
+        </div>
+      </div>
       <div className="kpi azul"><div className="t"><i className="punto" />Remesas</div><div className="v">{soles(a.remesasIngreso - a.remesasSalida)}</div><div className="s">+{soles(a.remesasIngreso)} / −{soles(a.remesasSalida)}</div></div>
       <div className="kpi verde"><div className="t"><i className="punto" />Cobros en efectivo</div><div className="v">{soles(a.cobrosEfectivo)}</div><div className="s">Yape/transferencia: <b>{soles(a.cobrosDigitales)}</b> (no entra a caja)</div></div>
       <div className="kpi rojo"><div className="t"><i className="punto" />Desembolsos</div><div className="v">{soles(a.desembolsos)}</div><div className="s">Préstamos entregados en efectivo</div></div>

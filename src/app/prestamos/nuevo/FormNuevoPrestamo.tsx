@@ -177,6 +177,15 @@ export default function FormNuevoPrestamo({
                   )}
                 </div>
               )}
+              {consulta.discrepancia && (
+                <div className="alerta error" role="alert" data-testid="alerta-discrepancia">
+                  <b>Discrepancia de identidad (operación bloqueada):</b> el nombre devuelto por <b>RENIEC (Decolecta)</b> no coincide con el registrado en el <b>padrón local</b> para este DNI.
+                  <ul>
+                    <li><b>RENIEC (Decolecta):</b> {consulta.discrepancia.reniec}</li>
+                    <li><b>Padrón local:</b> {consulta.discrepancia.padron}</li>
+                  </ul>
+                </div>
+              )}
               <Errores errores={consulta.errores} />
               <label className="check" style={{ marginTop: 8 }}>
                 <input type="checkbox" name="verificado" required />
@@ -232,7 +241,7 @@ export default function FormNuevoPrestamo({
             </div>
           )}
           {dniEnviado === dni && <Errores errores={estado.errores} />}
-          <button type="submit" disabled={enviando || tipo !== "DNI" || !persona || avisosDni.length > 0}>
+          <button type="submit" disabled={enviando || tipo !== "DNI" || !persona || !consulta?.ok || avisosDni.length > 0}>
             {enviando ? "Registrando…" : "Registrar préstamo y generar cronograma"}
           </button>
         </div>

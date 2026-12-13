@@ -15,9 +15,9 @@ import {
   type PersonaReniec,
   type ResumenCliente,
 } from "@/lib/negocio";
-import { mensajeError, otorgarPrestamo, registrarPago, resumenClientePorDni } from "@/lib/repositorio";
+import { buscarPersona, mensajeError, otorgarPrestamo, registrarPago, resumenClientePorDni } from "@/lib/repositorio";
 import { abrirCaja, cerrarCaja, DENOMINACIONES, registrarRemesa } from "@/lib/caja";
-import { consultarReniec, type FuenteIdentidad } from "@/lib/reniec";
+import { consultarReniec, detectarDiscrepanciaPadron, type DiscrepanciaIdentidad, type FuenteIdentidad } from "@/lib/reniec";
 import { COOKIE_SESION, crearToken, DURACION_SESION, firmarDatos, leerDatos, verificarClave } from "@/lib/auth";
 import { sembrar } from "@/lib/semilla";
 import { COOKIE_AGENCIA, COOKIE_FECHA, leerSesion, type Sesion } from "@/lib/sesion";
@@ -94,6 +94,7 @@ export interface ConsultaDni {
   errores: string[];
   fuente?: FuenteIdentidad;
   aviso?: string;
+  discrepancia?: DiscrepanciaIdentidad;
   persona?: {
     dni: string;
     nombreCompleto: string;
@@ -122,24 +123,46 @@ export async function consultarDni(dni: string, forzarRespaldo = false): Promise
     };
   const persona = r.persona;
   const errores: string[] = [];
+  let discrepancia: DiscrepanciaIdentidad | undefined;
   if (persona.fallecido) errores.push("RENIEC registra a la persona como FALLECIDA: no se puede otorgar el préstamo.");
   if (r.fuente === "local") errores.push(...verificarIdentidad(persona, s.hoy).filter((e) => !/FALLECID/i.test(e)));
+  if (r.fuente === "reniec") {
+    const enPadron = await buscarPersona(sql, dni);
+    const disc = detectarDiscrepanciaPadron(persona, enPadron);
+    if (disc) {
+      discrepancia = disc;
+      errores.push(
+        `Discrepancia de identidad para DNI ${dni}: RENIEC (Decolecta) devuelve "${disc.reniec}", pero el padrón local registra "${disc.padron}". Operación bloqueada.`,
+      );
+    }
+  }
   const { prestamos, resumen } = await resumenClientePorDni(sql, dni, s.hoy);
   const [previo] = await sql`select nombres, apellido_paterno, apellido_materno from clientes where dni = ${dni}`;
-  if (previo && nombreCompleto(previo as unknown as PersonaReniec) !== nombreCompleto(persona))
-    errores.push(`El nombre según ${r.fuente === "reniec" ? "RENIEC" : "el padrón"} no coincide con el del cliente registrado (${nombreCompleto(previo as unknown as PersonaReniec)}): verifique la identidad.`);
+  if (previo) {
+    const discCli = detectarDiscrepanciaPadron(persona, previo as unknown as PersonaReniec);
+    if (discCli && !discrepancia) {
+      discrepancia = discCli;
+      errores.push(`El nombre según ${r.fuente === "reniec" ? "RENIEC" : "el padrón"} no coincide con el del cliente registrado (${discCli.padron}): verifique la identidad.`);
+    }
+  }
   if (resumen.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo.");
   if (resumen.estado === "extrajudicial") errores.push("El cliente está en EXTRAJUDICIAL: no puede recibir otro préstamo.");
   if (resumen.cupoDisponible <= 0) errores.push("El cliente ya tiene S/ 10 000 de capital vigente: no tiene cupo.");
-  // Se guarda la identidad consultada (firmada) para no volver a consultar la API al registrar.
-  (await cookies()).set(COOKIE_RENIEC, firmarDatos({ persona, fuente: r.fuente, aviso: r.aviso } satisfies IdentidadFirmada, 60 * 30), {
-    path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30,
-  });
+  const c = await cookies();
+  if (discrepancia || errores.length > 0) {
+    c.delete(COOKIE_RENIEC);
+  } else {
+    // Se guarda la identidad consultada (firmada) para no volver a consultar la API al registrar.
+    c.set(COOKIE_RENIEC, firmarDatos({ persona, fuente: r.fuente, aviso: r.aviso } satisfies IdentidadFirmada, 60 * 30), {
+      path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30,
+    });
+  }
   return {
     ok: errores.length === 0,
     errores,
     fuente: r.fuente,
     aviso: r.aviso,
+    discrepancia,
     persona: {
       dni,
       nombreCompleto: nombreCompleto(persona),

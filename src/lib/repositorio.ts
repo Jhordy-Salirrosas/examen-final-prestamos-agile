@@ -196,6 +196,14 @@ export async function otorgarPrestamo(sql: Q, d: DatosNuevoPrestamo, hoy: Fecha)
     if (p.dni !== d.dni) throw new ErrorNegocio(["El DNI no coincide con la consulta RENIEC."]);
     const errId = verificarIdentidad(p, hoy);
     if (errId.length) throw new ErrorNegocio(errId);
+    if (p.fuente === "reniec") {
+      const enPadron = await buscarPersona(q, d.dni);
+      if (enPadron && nombreCompleto(enPadron).toUpperCase() !== nombreCompleto(p).toUpperCase()) {
+        throw new ErrorNegocio([
+          `Discrepancia de identidad para DNI ${d.dni}: RENIEC (Decolecta) devuelve "${nombreCompleto(p)}", pero el padrón local registra "${nombreCompleto(enPadron)}". Préstamo bloqueado.`,
+        ]);
+      }
+    }
     const [previo] = await q`select nombres, apellido_paterno, apellido_materno from clientes where dni = ${d.dni}`;
     if (previo && nombreCompleto(previo as unknown as PersonaReniec) !== nombreCompleto(p))
       throw new ErrorNegocio([`El nombre según RENIEC (${nombreCompleto(p)}) no coincide con el del cliente registrado (${nombreCompleto(previo as unknown as PersonaReniec)}). Verifique la identidad antes de prestar.`]);
