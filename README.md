@@ -1,65 +1,57 @@
-# Sistema de Préstamos por Agencia — Examen Final
+# Préstamos Costa Norte — Examen final Agile
 
-## Cómo abrirlo
-Doble clic en **`index.html`** (se abre en el navegador, sin servidor ni internet).
-Todo está en ese único archivo: interfaz, datos semilla y lógica.
-Los cambios se guardan en el navegador (localStorage); el botón **«↺ Restablecer datos»** vuelve a los datos semilla para repetir la demostración.
+Sistema real para registrar préstamos personales en las 5 agencias (Chimbote, Trujillo, Chiclayo,
+Piura y Tumbes), generar el cronograma de pagos, cobrar cuotas con mora y dar al gerente la visión
+por agencia.
 
-## El negocio (según el docente)
-Préstamos personales de libre disponibilidad, **a sola firma, sin evaluación en Infocorp**,
-presenciales en agencia (el sistema es para los trabajadores, no para el cliente por web).
-**5 agencias** en la costa norte: **Chimbote, Trujillo, Chiclayo, Piura y Tumbes**.
-Interés **30% TEA** (tasa mensual equivalente). Solo clientes **nacionales con DNI vigente
-y no fallecidos**; el nombre debe registrarse **exacto como en el DNI** (con tildes), porque
-si no paga se va a proceso extrajudicial y un dato mal escrito lo invalida.
+- **Stack:** Next.js 16 (App Router, TypeScript) · Supabase Postgres · Vercel (despliegue automático en cada push a `main`).
+- **Sin login con contraseña** para que el docente pruebe sin restricciones: arriba a la derecha se elige
+  «Ingresar como» (asesor de cada agencia o gerente) y la **fecha actual simulada**.
 
-## Reglas implementadas
-1. **Registrar préstamo**: datos mínimos nombre, fecha, monto y plazo (1 mes a 5 años).
-   Sin monto mínimo (para poder hacer pruebas con pocos soles).
-2. **Tope de capital S/ 10 000 por cliente**: puede tener varios préstamos a la vez mientras
-   la suma del capital vigente no pase de 10 000 (pasarse obligaría a reportar un ROS a la SBS).
-   El sistema muestra el cupo disponible y rechaza lo que lo supere.
-3. **Cronograma de pagos** generado al registrar: cuotas cada **30 días** con capital e interés,
-   listo para entregar al cliente (queda en el detalle del préstamo).
-4. **Vista inicial del asesor**: solo su agencia, vigentes del mes actual + morosos.
-   Pagados, extrajudiciales y otras agencias solo aparecen si se buscan.
-5. **Colores**: moroso rojo, vence esta semana verde, vence hoy amarillo, pagado negro.
-6. **Morosidad**: si pasa la fecha de la cuota, el cliente es moroso y **no recibe otro
-   préstamo** (igual si es extrajudicial). **Mora 1% diario**; si amortiza una parte, la mora
-   se detiene el resto de ese mes y al mes siguiente se vuelve a aplicar sobre el saldo.
-7. **Extrajudicial automático**: un año de moroso sin ningún abono → pasa a extrajudicial
-   (lo cobra una firma de abogados; el sistema solo lo marca y lo lista).
-8. **Pagos**: efectivo, Yape o transferencia, en **cualquier agencia** (presta en Trujillo,
-   puede pagar en Chimbote). El pago se aplica **en orden**, primero la cuota vencida más
-   antigua; se puede **adelantar cuotas** o cancelar todo. **Sin refinanciamiento.**
-   Se emite **comprobante** imprimible/descargable.
-9. **Rol gerente**: ve las 5 agencias — préstamos activos, morosos, extrajudiciales (con
-   nombres) e ingresos por agencia. El asesor solo ve su agencia.
-10. **Fecha simulable** para comprobar vencimientos, mora y el paso a extrajudicial en la exposición.
+## Reglas del negocio implementadas
 
-## Pruebas
-`node pruebas.mjs` — **38 pruebas** de la lógica (vista inicial, colores, mora, cronograma
-30% TEA, tope de 10 000, bloqueo a morosos/extrajudiciales, extrajudicial al año, adelanto
-de cuotas en orden, pago en otra agencia, panel del gerente). Todas pasan.
+| Regla | Dónde |
+|---|---|
+| Préstamo presencial a sola firma, sin Infocorp; datos mínimos: cliente, fecha, monto, plazo | Nuevo préstamo |
+| Solo peruanos con **DNI vigente y no fallecido**; el **nombre se toma exacto del padrón RENIEC** (no se digita) | Nuevo préstamo, Padrón RENIEC |
+| TEA 30 % → tasa de 30 días 2.2104 %, cuota fija, **vencimientos cada 30 días**; cronograma imprimible para el cliente | `generarCronograma`, Cronograma |
+| Plazo de **1 a 60 meses**; sin monto mínimo real (desde S/ 1) | `validarSolicitud` |
+| **Tope de S/ 10 000 de capital por cliente** sumando sus préstamos no cancelados (varios préstamos permitidos) | `validarSolicitud`, transacción con bloqueo |
+| **Moroso o extrajudicial no recibe otro préstamo** | `validarSolicitud` |
+| Vista inicial: **préstamos de mi agencia vigentes del mes + morosos**; pagados, extrajudiciales y otras agencias solo al buscar | Préstamos |
+| Colores con leyenda: **moroso rojo, vence hoy amarillo, vence esta semana (7 días) verde, pagado negro** (extrajudicial morado) | Préstamos |
+| **Mora 1 % diario** sobre la deuda atrasada; si amortiza una parte, la mora se **detiene el resto de ese mes** y desde el 1.° del mes siguiente vuelve a correr sobre el saldo | `evaluarPrestamo` |
+| Pago en **efectivo, Yape o transferencia**, en **cualquier agencia**; se aplica a la mora y luego a la **cuota más antigua**; **adelanto de cuotas** sin refinanciamiento; **comprobante** imprimible | Detalle del préstamo, Comprobante |
+| **Un año de morosidad sin ningún abono → extrajudicial** (la cobranza pasa a la firma de abogados) | `evaluarPrestamo` |
+| **Gerente**: panel por agencia con activos, morosos, extrajudiciales (con nombres) e ingresos; los asesores no lo ven | Panel gerencial |
 
-## Guion de exposición (2–3 minutos)
-1. «Al abrir como asesor de Trujillo solo veo mi agencia: vigentes de diciembre y morosos.
-   Pagados, extrajudiciales y otras agencias solo aparecen si los busco.»
-2. «Registro un préstamo nuevo: nombre exacto como en el DNI, fecha, monto y plazo.
-   El sistema valida el tope de capital de S/ 10 000 por cliente y genera el cronograma
-   cada 30 días al 30% TEA para entregárselo al cliente.»
-3. «Si intento prestarle a un moroso o pasarme del cupo, el sistema lo rechaza y dice por qué.»
-4. «Los colores avisan: rojo moroso, amarillo vence hoy, verde vence esta semana, negro pagado.
-   La mora es 1% diario; si amortiza una parte se detiene ese mes y el siguiente se reanuda.»
-5. «Registro un pago por Yape en otra agencia: se aplica a la cuota más antigua, puedo
-   adelantar cuotas y sale el comprobante del cliente.»
-6. «Como gerente veo las 5 agencias: activos, ingresos, morosos y quiénes están en
-   extrajudicial. Y con la fecha simulable muestro cómo un moroso de un año sin abono
-   pasa solo a extrajudicial.»
+Los estados (vigente, moroso, extrajudicial, pagado), la mora y los colores **no se guardan**: se calculan
+con el cronograma, los pagos y la fecha actual (real o simulada), por eso nunca quedan desactualizados.
 
-## Entrega y exposición (recordatorio)
-Grupos de 2 a 6 (sin trabajos individuales). Un integrante sube a Canvas un Word con los
-nombres del grupo y el enlace a la solución, hoy 13 dic antes de las 23:59. El orden de
-exposición es inverso al de publicación (el último que sube expone primero). Llevar todo
-lo necesario para probar la solución sin restricciones: cualquiera del grupo puede salir
-sorteado a defenderla solo, así que todos deben manejarla.
+## Ejecutar en local
+
+```bash
+npm install
+# .env.local con DATABASE_URL=postgresql://postgres.<ref>:<password>@aws-0-sa-east-1.pooler.supabase.com:6543/postgres
+npm run db:schema   # crea las tablas (schema.sql)
+npm run db:seed     # carga datos de demostración relativos a hoy (o: npm run db:seed 2026-12-13)
+npm run dev
+npm test            # 21 pruebas de las reglas del negocio
+```
+
+En la aplicación, **Padrón RENIEC → Reiniciar datos** vuelve a cargar la semilla relativa a la fecha actual.
+
+## Datos de demostración (para probar)
+
+| DNI | Caso |
+|---|---|
+| 45678912 · 70707070 · 41414141 · 72727272 | Personas sin préstamos: registrar uno nuevo (nombres con tildes y Ñ) |
+| 06123456 | Adulto mayor, DNI sin caducidad |
+| 40111222 | DNI **caducado** → rechazado |
+| 09876543 | **Fallecido** → rechazado |
+| 45612378 | Ya tiene S/ 9 500 de capital → solo puede recibir S/ 500 |
+| 42345678 | Moroso → no puede recibir otro préstamo |
+| 70123456 | Extrajudicial |
+| 49012345 | Moroso 360 días sin abono: avanzar la fecha 5 días → pasa a **extrajudicial** |
+| 43219876 | Amortizó parte de lo atrasado este mes → mora detenida hasta fin de mes |
+| 46789012 | Préstamo de Trujillo con 3 cuotas adelantadas pagadas en **Chimbote** por Yape |

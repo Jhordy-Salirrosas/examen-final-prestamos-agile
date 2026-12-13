@@ -1,9 +1,10 @@
-// Datos semilla para la demostración. Se generan RELATIVOS a la fecha `hoy` usando las
-// mismas operaciones reales del sistema (otorgar préstamo y registrar pago), de modo que
-// siempre existan préstamos que vencen hoy, esta semana, morosos, pagados y extrajudiciales.
+// Datos semilla para la demostración. Se generan RELATIVOS a la fecha `hoy` con las mismas
+// reglas del sistema (cronograma, mora, aplicación de pagos), de modo que siempre existan
+// préstamos que vencen hoy, esta semana, morosos, pagados y extrajudiciales.
+// Todo se calcula en memoria y se inserta en una sola transacción (rápido aunque la BD esté lejos).
 import { finDeMes, sumarDias, type Fecha } from "./fechas";
-import { evaluarPrestamo, type MedioPago } from "./negocio";
-import { cargarPrestamos, otorgarPrestamo, registrarPago, type Q } from "./repositorio";
+import { evaluarPrestamo, generarCronograma, resumirCliente, validarSolicitud, verificarIdentidad, type MedioPago } from "./negocio";
+import { calcularPago, type Q } from "./repositorio";
 
 type Persona = [dni: string, nombres: string, paterno: string, materno: string, nacimiento: string, caducidad: string | null, fallecido?: boolean];
 
@@ -118,59 +119,109 @@ export function escenarios(H: Fecha): Escenario[] {
 }
 
 const usuarioDe = (agencia: number) => agencia; // usuarios 1..5 = asesores de cada agencia
+const SERIES = ["", "B001", "B002", "B003", "B004", "B005"];
 
 export async function sembrar(sql: Q, hoy: Fecha) {
-  await sql`truncate pagos, cuotas, prestamos, clientes, padron_reniec restart identity cascade`;
-  await sql`alter sequence comprobante_seq restart with 1`;
-  const filas = PADRON.map(([dni, nombres, ap, am, nac, cad, fall]) => ({
+  const personas = PADRON.map(([dni, nombres, ap, am, nac, cad, fall]) => ({
     dni, nombres, apellido_paterno: ap, apellido_materno: am, fecha_nacimiento: nac,
     nacionalidad: "PERUANA", fecha_caducidad: cad, fallecido: !!fall,
   }));
-  await sql`insert into padron_reniec ${sql(filas)}`;
+  const lista = escenarios(hoy).filter((e) => e.fecha <= hoy);
 
-  // Eventos en orden cronológico global (préstamos y pagos).
-  type Ev = { fecha: Fecha; orden: number; run: () => Promise<void> };
-  const eventos: Ev[] = [];
-  const ids = new Map<number, number>();
-  escenarios(hoy).forEach((e, idx) => {
-    eventos.push({
-      fecha: e.fecha, orden: idx,
-      run: async () => {
-        ids.set(idx, await otorgarPrestamo(sql, {
-          dni: e.dni, monto: Math.round(e.capital * 100), plazo: e.plazo, fecha: e.fecha,
-          usuarioId: usuarioDe(e.agencia), agenciaId: e.agencia,
-          telefono: "9" + e.dni.slice(0, 8),
-        }, e.fecha));
-      },
+  // Clientes (nombre copiado del padrón)
+  const clientes: Record<string, unknown>[] = [];
+  const clienteId = new Map<string, number>();
+  for (const e of lista) {
+    if (clienteId.has(e.dni)) continue;
+    const p = personas.find((x) => x.dni === e.dni)!;
+    if (verificarIdentidad(p, e.fecha).length) throw new Error(`Semilla inválida: DNI ${e.dni}`);
+    clienteId.set(e.dni, clientes.length + 1);
+    clientes.push({
+      id: clientes.length + 1, dni: p.dni, nombres: p.nombres, apellido_paterno: p.apellido_paterno,
+      apellido_materno: p.apellido_materno, telefono: "9" + p.dni.slice(0, 8), direccion: null,
     });
-    for (const p of e.pagos ?? []) {
-      const fecha = sumarDias(e.fecha, p.dia);
-      eventos.push({
-        fecha, orden: 1000 + idx,
-        run: async () => {
-          const id = ids.get(idx)!;
-          const [pr] = await cargarPrestamos(sql, fecha, { prestamoId: id });
-          const ev = evaluarPrestamo(pr.plan, pr.pagos, fecha);
-          let monto: number;
-          if ("cuotas" in p) {
-            monto = ev.moraPendiente + ev.cuotas.filter((c) => c.pendiente > 0).slice(0, p.cuotas).reduce((s, c) => s + c.pendiente, 0);
-          } else if ("mitadVencida" in p) {
-            monto = ev.moraPendiente + Math.round(ev.deudaVencida / 2);
-          } else monto = Math.round(p.monto * 100);
-          const agencia = p.agencia ?? e.agencia;
-          const medio = p.medio ?? "efectivo";
-          await registrarPago(sql, {
-            prestamoId: id, monto, medio, nroOperacion: medio === "efectivo" ? undefined : String(10000000 + id * 97 + p.dia),
-            usuarioId: usuarioDe(agencia), agenciaId: agencia,
-          }, fecha);
-        },
+  }
+
+  // Préstamos, cuotas y pagos calculados con las reglas reales.
+  const prestamos: Record<string, unknown>[] = [];
+  const cuotas: Record<string, unknown>[] = [];
+  type PagoTmp = { prestamo_id: number; agencia_id: number; usuario_id: number; fecha: Fecha; medio: MedioPago; monto: number; mora: number; detalle: unknown; nro: string | null };
+  const pagos: PagoTmp[] = [];
+  const evaluados: { dni: string; capital: number; plan: ReturnType<typeof generarCronograma>; pagos: { id: number; fecha: Fecha; monto: number }[] }[] = [];
+  lista.forEach((e, idx) => {
+    const id = idx + 1;
+    const capital = Math.round(e.capital * 100);
+    // Validar como si se otorgara en su fecha (tope de capital y morosidad del cliente).
+    const previos = evaluados.filter((x) => x.dni === e.dni).map((x) => ({
+      capital: x.capital, ev: evaluarPrestamo(x.plan, x.pagos.filter((g) => g.fecha <= e.fecha), e.fecha),
+    }));
+    const errores = validarSolicitud({ monto: capital, plazo: e.plazo, fecha: e.fecha }, resumirCliente(previos), e.fecha);
+    if (errores.length) throw new Error(`Semilla inválida (${e.dni}): ${errores.join(" ")}`);
+    const plan = generarCronograma(capital, e.plazo, e.fecha);
+    prestamos.push({
+      id, cliente_id: clienteId.get(e.dni), agencia_id: e.agencia, usuario_id: usuarioDe(e.agencia),
+      fecha: e.fecha, capital: capital / 100, plazo_meses: e.plazo, cuota_fija: plan[0].cuota / 100,
+    });
+    for (const c of plan) {
+      cuotas.push({
+        prestamo_id: id, numero: c.numero, vencimiento: c.vencimiento, cuota: c.cuota / 100,
+        interes: c.interes / 100, amortizacion: c.amortizacion / 100, saldo: c.saldo / 100,
       });
     }
+    const historico: { id: number; fecha: Fecha; monto: number }[] = [];
+    for (const p of e.pagos ?? []) {
+      const fecha = sumarDias(e.fecha, p.dia);
+      if (fecha > hoy) continue;
+      const ev = evaluarPrestamo(plan, historico, fecha);
+      let monto: number;
+      if ("cuotas" in p) {
+        monto = ev.moraPendiente + ev.cuotas.filter((c) => c.pendiente > 0).slice(0, p.cuotas).reduce((s, c) => s + c.pendiente, 0);
+      } else if ("mitadVencida" in p) {
+        monto = ev.moraPendiente + Math.round(ev.deudaVencida / 2);
+      } else monto = Math.round(p.monto * 100);
+      const { ap, detalle } = calcularPago(plan, historico, fecha, monto);
+      historico.push({ id: historico.length + 1, fecha, monto });
+      const agencia = p.agencia ?? e.agencia;
+      const medio = p.medio ?? "efectivo";
+      pagos.push({
+        prestamo_id: id, agencia_id: agencia, usuario_id: usuarioDe(agencia), fecha, medio, monto, mora: ap.mora, detalle,
+        nro: medio === "efectivo" ? null : String(10000000 + id * 97 + p.dia),
+      });
+    }
+    evaluados.push({ dni: e.dni, capital, plan, pagos: historico });
   });
-  eventos.sort((a, b) => (a.fecha === b.fecha ? a.orden - b.orden : a.fecha < b.fecha ? -1 : 1));
-  for (const ev of eventos) {
-    if (ev.fecha > hoy) continue;
-    await ev.run();
-  }
-  return { personas: PADRON.length, prestamos: ids.size };
+  // Comprobantes numerados en orden cronológico.
+  pagos.sort((a, b) => (a.fecha === b.fecha ? a.prestamo_id - b.prestamo_id : a.fecha < b.fecha ? -1 : 1));
+  const filasPagos = pagos.map((g, i) => ({
+    id: i + 1, prestamo_id: g.prestamo_id, agencia_id: g.agencia_id, usuario_id: g.usuario_id, fecha: g.fecha,
+    medio: g.medio, nro_operacion: g.nro, monto: g.monto / 100, monto_mora: g.mora / 100,
+    monto_cuotas: (g.monto - g.mora) / 100, comprobante: `${SERIES[g.agencia_id]}-${String(i + 1).padStart(8, "0")}`,
+    detalle: g.detalle,
+  }));
+
+  await sql.begin(async (tx) => {
+    const q = tx as unknown as Q;
+    await q`truncate pagos, cuotas, prestamos, clientes, padron_reniec restart identity cascade`;
+    await q`insert into padron_reniec ${q(personas)}`;
+    await q`insert into clientes (id, dni, nombres, apellido_paterno, apellido_materno, telefono, direccion)
+            overriding system value select * from jsonb_to_recordset(${q.json(clientes as never)})
+            as t(id bigint, dni text, nombres text, apellido_paterno text, apellido_materno text, telefono text, direccion text)`;
+    await q`insert into prestamos (id, cliente_id, agencia_id, usuario_id, fecha, capital, plazo_meses, cuota_fija)
+            overriding system value
+            select * from jsonb_to_recordset(${q.json(prestamos as never)})
+            as t(id bigint, cliente_id bigint, agencia_id smallint, usuario_id smallint, fecha date, capital numeric, plazo_meses int, cuota_fija numeric)`;
+    await q`insert into cuotas ${q(cuotas)}`;
+    if (filasPagos.length) {
+      await q`insert into pagos (id, prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, monto_mora, monto_cuotas, comprobante, detalle)
+              overriding system value
+              select * from jsonb_to_recordset(${q.json(filasPagos as never)})
+              as t(id bigint, prestamo_id bigint, agencia_id smallint, usuario_id smallint, fecha date, medio text, nro_operacion text,
+                   monto numeric, monto_mora numeric, monto_cuotas numeric, comprobante text, detalle jsonb)`;
+    }
+    await q`select setval(pg_get_serial_sequence('clientes', 'id'), ${clientes.length})`;
+    await q`select setval(pg_get_serial_sequence('prestamos', 'id'), ${prestamos.length})`;
+    await q`select setval(pg_get_serial_sequence('pagos', 'id'), ${Math.max(1, filasPagos.length)}, ${filasPagos.length > 0})`;
+    await q`select setval('comprobante_seq', ${Math.max(1, filasPagos.length)}, ${filasPagos.length > 0})`;
+  });
+  return { personas: personas.length, prestamos: prestamos.length, pagos: filasPagos.length };
 }

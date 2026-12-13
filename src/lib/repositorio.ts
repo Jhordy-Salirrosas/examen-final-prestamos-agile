@@ -232,6 +232,30 @@ export interface DatosPago {
   agenciaId: number;
 }
 
+/** Calcula cómo se aplica un pago con fecha `hoy` y el detalle que se guarda para el comprobante. */
+export function calcularPago(plan: CuotaPlan[], historico: { id: number; fecha: Fecha; monto: Centimos }[], hoy: Fecha, monto: Centimos) {
+  const antes = evaluarPrestamo(plan, historico, hoy);
+  const despues = evaluarPrestamo(plan, historico, hoy, monto);
+  const ap = despues.aplicaciones.get(-1)!;
+  const detalle = {
+    cuotas: ap.cuotas.map((c) => ({
+      ...c,
+      vencimiento: plan.find((x) => x.numero === c.numero)!.vencimiento,
+      cuota: plan.find((x) => x.numero === c.numero)!.cuota,
+    })),
+    mora: ap.mora,
+    deudaAntes: antes.totalCancelar,
+    moraAntes: antes.moraPendiente,
+    saldoDespues: despues.totalCancelar,
+    estadoDespues: despues.estado,
+    proximaCuota: despues.proximaCuota
+      ? { numero: despues.proximaCuota.numero, vencimiento: despues.proximaCuota.vencimiento, pendiente: despues.proximaCuota.pendiente }
+      : null,
+    moraDetenidaHasta: ap.moraDetenidaHasta,
+  };
+  return { antes, despues, ap, detalle };
+}
+
 /** Registra un pago en cualquier agencia: mora primero, luego la cuota más antigua. */
 export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<number> {
   return (await sql.begin(async (tx) => {
@@ -247,27 +271,10 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     if (hoy < pr.fecha) throw new ErrorNegocio(["La fecha actual es anterior al desembolso del préstamo."]);
     const errores = validarPago(pr.ev, d.monto);
     if (errores.length) throw new ErrorNegocio(errores);
-    const despues = evaluarPrestamo(pr.plan, historico, hoy, d.monto);
-    const ap = despues.aplicaciones.get(-1)!;
+    const { ap, detalle } = calcularPago(pr.plan, historico, hoy, d.monto);
     const [{ serie }] = await q`select serie from agencias where id = ${d.agenciaId}`;
     const [{ n }] = await q`select nextval('comprobante_seq') as n`;
     const comprobante = `${serie}-${String(n).padStart(8, "0")}`;
-    const detalle = {
-      cuotas: ap.cuotas.map((c) => ({
-        ...c,
-        vencimiento: pr.plan.find((x) => x.numero === c.numero)!.vencimiento,
-        cuota: pr.plan.find((x) => x.numero === c.numero)!.cuota,
-      })),
-      mora: ap.mora,
-      deudaAntes: pr.ev.totalCancelar,
-      moraAntes: pr.ev.moraPendiente,
-      saldoDespues: despues.totalCancelar,
-      estadoDespues: despues.estado,
-      proximaCuota: despues.proximaCuota
-        ? { numero: despues.proximaCuota.numero, vencimiento: despues.proximaCuota.vencimiento, pendiente: despues.proximaCuota.pendiente }
-        : null,
-      moraDetenidaHasta: ap.moraDetenidaHasta,
-    };
     const [pg] = await q`
       insert into pagos (prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, monto_mora, monto_cuotas, comprobante, detalle)
       values (${d.prestamoId}, ${d.agenciaId}, ${d.usuarioId}, ${hoy}, ${d.medio}, ${d.medio === "efectivo" ? null : d.nroOperacion!.trim()},
