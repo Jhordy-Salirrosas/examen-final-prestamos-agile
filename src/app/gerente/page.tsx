@@ -4,21 +4,16 @@ import { formatoFecha, mismoMes, nombreMes } from "@/lib/fechas";
 import { soles } from "@/lib/negocio";
 import { carteraPorAgencia } from "@/lib/indicadores";
 import { cargarPrestamos, listarAgencias } from "@/lib/repositorio";
-import { obtenerSesion } from "@/lib/sesion";
+import { agenciaFiltrada, sesionGerente } from "@/lib/sesion";
+import FiltroAgencia from "../componentes/FiltroAgencia";
 import { BarrasAgrupadas, BarrasApiladas, fmtSoles } from "../componentes/graficos";
 import { COLOR } from "../componentes/colores";
 import BotonImprimir from "../componentes/BotonImprimir";
 
-export default async function PanelGerente() {
-  const s = await obtenerSesion();
-  if (s.usuario.rol !== "gerente") {
-    return (
-      <div className="alerta error">
-        <b>Acceso restringido.</b> El panel por agencia (activos, morosos, extrajudiciales e ingresos) solo lo ve el
-        gerente. Los asesores de venta no tienen acceso. Cambie a «Gerente» en «Ingresar como».
-      </div>
-    );
-  }
+export default async function PanelGerente({ searchParams }: { searchParams: Promise<{ reinicio?: string }> }) {
+  const sp = await searchParams;
+  const s = await sesionGerente();
+  const filtro = await agenciaFiltrada(undefined);
   const sql = db();
   const [prestamos, agencias] = await Promise.all([cargarPrestamos(sql, s.hoy), listarAgencias(sql)]);
   const pagos = prestamos.flatMap((p) => p.pagos.filter((g) => g.fecha <= s.hoy));
@@ -41,7 +36,10 @@ export default async function PanelGerente() {
       moraCobrada: ingresos.reduce((t, g) => t + g.monto_mora, 0),
     };
   });
-  const sum = (f: (x: (typeof filas)[number]) => number) => filas.reduce((t, x) => t + f(x), 0);
+  // KPIs y listas según el filtro de agencia; el comparativo y los gráficos muestran siempre las 5 agencias.
+  const vista = filtro ? filas.filter((f) => f.agencia.id === filtro) : filas;
+  const nombreFiltro = filtro ? agencias.find((a) => a.id === filtro)?.nombre : null;
+  const sum = (f: (x: (typeof filas)[number]) => number) => vista.reduce((t, x) => t + f(x), 0);
   const tot = {
     activos: sum((f) => f.activos),
     capitalActivo: sum((f) => f.capitalActivo),
@@ -53,32 +51,36 @@ export default async function PanelGerente() {
     ingresosTotal: sum((f) => f.ingresosTotal),
     moraCobrada: sum((f) => f.moraCobrada),
   };
-  const extra = filas.flatMap((f) => f.extrajudiciales);
-  const morosos = filas.flatMap((f) => f.morosos).sort((a, b) => b.ev.diasAtraso - a.ev.diasAtraso);
-  const mejorIngreso = [...filas].sort((a, b) => b.ingresosMes - a.ingresosMes)[0];
+  const extra = vista.flatMap((f) => f.extrajudiciales);
+  const morosos = vista.flatMap((f) => f.morosos).sort((a, b) => b.ev.diasAtraso - a.ev.diasAtraso);
+  const mejorIngreso = [...vista].sort((a, b) => b.ingresosMes - a.ingresosMes)[0];
   const tasaMora = tot.activos ? Math.round((tot.morosos / tot.activos) * 100) : 0;
 
   return (
     <>
       <div className="encabezado">
         <div>
-          <h1>Panel gerencial por agencia</h1>
+          <h1>Panel gerencial {nombreFiltro ? `· Agencia ${nombreFiltro}` : "por agencia"}</h1>
           <p className="subtitulo">
-            Comparativo de las 5 agencias al {formatoFecha(s.hoy)}. Ingresos = pagos recibidos en cada agencia (aunque el préstamo sea de otra).
+            Comparativo de las 5 agencias al {formatoFecha(s.hoy)} (solo lectura). Ingresos = pagos recibidos en cada agencia (aunque el préstamo sea de otra).
           </p>
         </div>
-        <div className="no-imprimir"><BotonImprimir texto="Imprimir panel" /></div>
+        <div className="fila no-imprimir">
+          <FiltroAgencia agencias={agencias} actual={filtro} volver="/gerente" />
+          <BotonImprimir texto="Imprimir panel" />
+        </div>
       </div>
+      {sp.reinicio === "ok" && <div className="alerta ok">Datos de demostración reiniciados en Supabase.</div>}
 
       <section className="kpis">
         <div className="kpi azul"><div className="t"><i className="punto" />Préstamos activos</div><div className="v">{tot.activos}</div><div className="s">Cartera <b>{soles(tot.capitalActivo)}</b></div></div>
         <div className="kpi rojo"><div className="t"><i className="punto" />Morosos</div><div className="v">{tot.morosos}</div><div className="s"><b>{tasaMora} %</b> de los activos · {soles(tot.montoMoroso)}</div></div>
         <div className="kpi morado"><div className="t"><i className="punto" />Extrajudiciales</div><div className="v">{tot.extrajudiciales}</div><div className="s">Derivados a la firma de abogados</div></div>
-        <div className="kpi verde"><div className="t"><i className="punto" />Ingresos {nombreMes(s.hoy)}</div><div className="v">{soles(tot.ingresosMes)}</div><div className="s">Mayor: <b>{mejorIngreso?.agencia.nombre}</b></div></div>
+        <div className="kpi verde"><div className="t"><i className="punto" />Ingresos {nombreMes(s.hoy)}</div><div className="v">{soles(tot.ingresosMes)}</div><div className="s">{filtro ? <>Agencia <b>{nombreFiltro}</b></> : <>Mayor: <b>{mejorIngreso?.agencia.nombre}</b></>}</div></div>
         <div className="kpi negro"><div className="t"><i className="punto" />Ingresos acumulados</div><div className="v">{soles(tot.ingresosTotal)}</div><div className="s">Mora cobrada <b>{soles(tot.moraCobrada)}</b></div></div>
       </section>
 
-      <section className="grid3 separado">
+      <section className="grid3 graficos separado">
         <div className="panel">
           <h2>Cartera por agencia</h2>
           <p className="nota">Capital pendiente según situación del préstamo.</p>
@@ -122,6 +124,7 @@ export default async function PanelGerente() {
 
       <div className="panel">
         <h2>Comparativo de las 5 agencias</h2>
+        <p className="nota">Totales {nombreFiltro ? `de la agencia ${nombreFiltro} (filtro activo)` : "de las 5 agencias"}; la fila filtrada se resalta.</p>
         <div className="tabla-marco"><div className="tabla-scroll">
           <table>
             <thead>
@@ -133,7 +136,7 @@ export default async function PanelGerente() {
             </thead>
             <tbody>
               {filas.map((f) => (
-                <tr key={f.agencia.id} data-agencia={f.agencia.nombre}>
+                <tr key={f.agencia.id} data-agencia={f.agencia.nombre} className={filtro === f.agencia.id ? "resaltada" : undefined}>
                   <td><b>{f.agencia.nombre}</b></td>
                   <td className="num">{f.activos}</td>
                   <td className="num">{soles(f.capitalActivo)}</td>
@@ -149,7 +152,7 @@ export default async function PanelGerente() {
             </tbody>
             <tfoot>
               <tr>
-                <th>Total</th><th className="num">{tot.activos}</th><th className="num">{soles(tot.capitalActivo)}</th><th className="num">{tot.morosos}</th>
+                <th>{nombreFiltro ? `Total ${nombreFiltro}` : "Total"}</th><th className="num">{tot.activos}</th><th className="num">{soles(tot.capitalActivo)}</th><th className="num">{tot.morosos}</th>
                 <th className="num">{soles(tot.montoMoroso)}</th><th className="num">{tot.extrajudiciales}</th><th className="num">{tot.pagados}</th>
                 <th className="num">{soles(tot.ingresosMes)}</th><th className="num">{soles(tot.ingresosTotal)}</th><th className="num">{soles(tot.moraCobrada)}</th>
               </tr>
@@ -160,7 +163,7 @@ export default async function PanelGerente() {
 
       <div>
         <div className="panel">
-          <h2>Clientes en extrajudicial (para la firma de abogados)</h2>
+          <h2>Clientes en extrajudicial (para la firma de abogados){nombreFiltro && ` · ${nombreFiltro}`}</h2>
           <div className="tabla-marco"><div className="tabla-scroll">
             <table>
               <thead><tr><th className="col-cliente">Cliente</th><th>DNI</th><th>Agencia</th><th>Extrajudicial desde</th><th className="num">Deuda total</th></tr></thead>
@@ -178,7 +181,7 @@ export default async function PanelGerente() {
           </div></div>
         </div>
         <div className="panel">
-          <h2>Clientes morosos</h2>
+          <h2>Clientes morosos{nombreFiltro && ` · ${nombreFiltro}`}</h2>
           <div className="tabla-marco"><div className="tabla-scroll">
             <table>
               <thead><tr><th className="col-cliente">Cliente</th><th>Agencia</th><th className="num">Días de atraso</th><th className="num">Vencido + mora</th><th>Aviso</th></tr></thead>

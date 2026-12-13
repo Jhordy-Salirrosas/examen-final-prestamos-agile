@@ -7,7 +7,7 @@ function crear() {
   if (!url) throw new Error("Falta la variable de entorno DATABASE_URL (conexión a Supabase).");
   return postgres(url, {
     prepare: false,
-    max: 5,
+    max: 20, // holgura: en Next 16 las consultas que esperan en la cola del pool pueden no reanudarse
     idle_timeout: 20,
     connect_timeout: 15,
     ssl: url.includes("localhost") ? false : "require",

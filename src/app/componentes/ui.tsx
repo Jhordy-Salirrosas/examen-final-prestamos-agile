@@ -50,6 +50,11 @@ export function Badges({ ev }: { ev: Evaluacion }) {
           Mora detenida
         </span>
       )}
+      {ev.moraTopada && (
+        <span className="etiqueta detenida" data-badge="mora-topada" title="La mora acumulada llegó al capital pendiente: ya no aumenta">
+          Mora en tope
+        </span>
+      )}
       {ev.diasParaExtrajudicial !== null && ev.diasParaExtrajudicial <= AVISO_EXTRAJUDICIAL_DIAS && (
         <span className="etiqueta cuenta" data-badge="dias-extrajudicial">
           Extrajudicial en {ev.diasParaExtrajudicial} d

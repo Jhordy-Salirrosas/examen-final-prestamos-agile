@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { esFechaValida, sumarDias } from "@/lib/fechas";
+import { esFechaValida, leerFecha, sumarDias } from "@/lib/fechas";
 import {
   aCentimos,
   DNI_VALIDO,
@@ -12,31 +12,61 @@ import {
   nombreCompleto,
   verificarIdentidad,
   type MedioPago,
+  type PersonaReniec,
   type ResumenCliente,
 } from "@/lib/negocio";
-import {
-  buscarPersona,
-  mensajeError,
-  otorgarPrestamo,
-  registrarPago,
-  resumenClientePorDni,
-} from "@/lib/repositorio";
+import { mensajeError, otorgarPrestamo, registrarPago, resumenClientePorDni } from "@/lib/repositorio";
+import { abrirCaja, cerrarCaja, DENOMINACIONES, registrarRemesa } from "@/lib/caja";
+import { consultarReniec, type FuenteIdentidad } from "@/lib/reniec";
+import { COOKIE_SESION, crearToken, DURACION_SESION, firmarDatos, leerDatos, verificarClave } from "@/lib/auth";
 import { sembrar } from "@/lib/semilla";
-import { COOKIE_FECHA, COOKIE_USUARIO, obtenerSesion } from "@/lib/sesion";
+import { COOKIE_AGENCIA, COOKIE_FECHA, leerSesion, type Sesion } from "@/lib/sesion";
 
 const UN_ANIO = 60 * 60 * 24 * 365;
+const COOKIE_RENIEC = "reniec_consulta";
 
-export async function cambiarUsuario(formData: FormData) {
-  const id = Number(formData.get("usuario"));
-  (await cookies()).set(COOKIE_USUARIO, String(id), { path: "/", maxAge: UN_ANIO });
-  revalidatePath("/", "layout");
+export interface EstadoFormulario { errores: string[]; ok?: string }
+
+// ---------------- Sesión ----------------
+
+export async function iniciarSesion(_: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
+  const usuario = String(formData.get("usuario") ?? "").trim().toLowerCase();
+  const clave = String(formData.get("clave") ?? "");
+  if (!usuario || !clave) return { errores: ["Ingrese usuario y clave."] };
+  const [u] = await db()`select id, rol, clave_hash from usuarios where usuario = ${usuario}`;
+  if (!u || !verificarClave(clave, u.clave_hash)) return { errores: ["Usuario o clave incorrectos."] };
+  (await cookies()).set(COOKIE_SESION, crearToken(Number(u.id)), {
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: DURACION_SESION,
+  });
+  redirect(u.rol === "gerente" ? "/gerente" : "/caja");
+}
+
+export async function cerrarSesion() {
+  const c = await cookies();
+  c.delete(COOKIE_SESION);
+  c.delete(COOKIE_RENIEC);
+  redirect("/login");
+}
+
+async function exigir(rol?: "asesor" | "gerente", conCaja = false): Promise<Sesion | string> {
+  const s = await leerSesion();
+  if (!s) return "La sesión expiró: vuelva a ingresar.";
+  if (rol === "asesor" && s.usuario.rol !== "asesor") return "Solo un asesor de agencia puede realizar esta operación (el gerente es de solo lectura).";
+  if (rol === "gerente" && s.usuario.rol !== "gerente") return "Solo el gerente puede realizar esta operación.";
+  if (conCaja && !s.cajaAbierta) return "La caja de la agencia está cerrada: ábrala en el módulo Caja para operar.";
+  return s;
 }
 
 export async function cambiarFecha(formData: FormData) {
+  const s = await leerSesion();
+  if (!s) redirect("/login");
   const c = await cookies();
-  const s = await obtenerSesion();
   const accion = String(formData.get("accion") ?? "fijar");
-  let nueva = String(formData.get("fecha") ?? "");
+  let nueva = leerFecha(formData.get("fecha")) ?? "";
   if (accion === "real") nueva = s.hoyReal;
   else if (accion.startsWith("+")) nueva = sumarDias(s.hoy, Number(accion.slice(1)));
   if (!esFechaValida(nueva)) return;
@@ -45,35 +75,78 @@ export async function cambiarFecha(formData: FormData) {
   revalidatePath("/", "layout");
 }
 
+/** Filtro de agencia del gerente: se guarda para que sea el mismo en todas sus pantallas. */
+export async function fijarAgencia(formData: FormData) {
+  const v = String(formData.get("agencia") ?? "");
+  const c = await cookies();
+  if (v) c.set(COOKIE_AGENCIA, v, { path: "/", maxAge: UN_ANIO });
+  else c.delete(COOKIE_AGENCIA);
+  const volver = String(formData.get("volver") ?? "/gerente");
+  redirect(volver.startsWith("/") && !volver.startsWith("//") ? volver : "/gerente");
+}
+
+// ---------------- RENIEC ----------------
+
+interface IdentidadFirmada { persona: PersonaReniec; fuente: FuenteIdentidad; aviso?: string }
+
 export interface ConsultaDni {
   ok: boolean;
   errores: string[];
-  persona?: { dni: string; nombreCompleto: string; nombres: string; apellidos: string; caducidad: string | null };
+  fuente?: FuenteIdentidad;
+  aviso?: string;
+  persona?: {
+    dni: string;
+    nombreCompleto: string;
+    nombres: string;
+    apellidos: string;
+    caducidad: string | null;
+    nacimiento: string | null;
+  };
   cliente?: ResumenCliente & { prestamos: { codigo: string; capital: number; estado: string; agencia: string }[] };
 }
 
-/** Consulta el DNI en el padrón RENIEC y el estado del cliente (morosidad y cupo). */
-export async function consultarDni(dni: string): Promise<ConsultaDni> {
+/** Consulta el DNI en RENIEC (API Decolecta; padrón local solo si la API falla) y la situación del cliente. */
+export async function consultarDni(dni: string, forzarRespaldo = false): Promise<ConsultaDni> {
+  const s = await exigir("asesor", true);
+  if (typeof s === "string") return { ok: false, errores: [s] };
   dni = dni.trim();
   if (!DNI_VALIDO.test(dni)) return { ok: false, errores: ["El DNI debe tener exactamente 8 dígitos."] };
-  const { hoy } = await obtenerSesion();
   const sql = db();
-  const persona = await buscarPersona(sql, dni);
-  const errores = verificarIdentidad(persona, hoy);
-  if (!persona) return { ok: false, errores };
-  const { prestamos, resumen } = await resumenClientePorDni(sql, dni, hoy);
+  const r = await consultarReniec(sql, dni, { forzarRespaldo });
+  if (r.estado === "no_encontrado")
+    return {
+      ok: false,
+      fuente: r.fuente,
+      aviso: r.aviso,
+      errores: [r.fuente === "reniec" ? "El DNI no figura en RENIEC." : "El DNI no figura en el padrón local de respaldo."],
+    };
+  const persona = r.persona;
+  const errores: string[] = [];
+  if (persona.fallecido) errores.push("RENIEC registra a la persona como FALLECIDA: no se puede otorgar el préstamo.");
+  if (r.fuente === "local") errores.push(...verificarIdentidad(persona, s.hoy).filter((e) => !/FALLECID/i.test(e)));
+  const { prestamos, resumen } = await resumenClientePorDni(sql, dni, s.hoy);
+  const [previo] = await sql`select nombres, apellido_paterno, apellido_materno from clientes where dni = ${dni}`;
+  if (previo && nombreCompleto(previo as unknown as PersonaReniec) !== nombreCompleto(persona))
+    errores.push(`El nombre según ${r.fuente === "reniec" ? "RENIEC" : "el padrón"} no coincide con el del cliente registrado (${nombreCompleto(previo as unknown as PersonaReniec)}): verifique la identidad.`);
   if (resumen.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo.");
   if (resumen.estado === "extrajudicial") errores.push("El cliente está en EXTRAJUDICIAL: no puede recibir otro préstamo.");
   if (resumen.cupoDisponible <= 0) errores.push("El cliente ya tiene S/ 10 000 de capital vigente: no tiene cupo.");
+  // Se guarda la identidad consultada (firmada) para no volver a consultar la API al registrar.
+  (await cookies()).set(COOKIE_RENIEC, firmarDatos({ persona, fuente: r.fuente, aviso: r.aviso } satisfies IdentidadFirmada, 60 * 30), {
+    path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30,
+  });
   return {
     ok: errores.length === 0,
     errores,
+    fuente: r.fuente,
+    aviso: r.aviso,
     persona: {
       dni,
       nombreCompleto: nombreCompleto(persona),
       nombres: persona.nombres,
       apellidos: `${persona.apellido_paterno} ${persona.apellido_materno}`,
       caducidad: persona.fecha_caducidad,
+      nacimiento: persona.fecha_nacimiento ?? null,
     },
     cliente: {
       ...resumen,
@@ -82,20 +155,30 @@ export async function consultarDni(dni: string): Promise<ConsultaDni> {
   };
 }
 
-export interface EstadoFormulario { errores: string[] }
+// ---------------- Préstamos y pagos ----------------
 
 export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
-  const s = await obtenerSesion();
+  const s = await exigir("asesor", true);
+  if (typeof s === "string") return { errores: [s] };
   const tipo = String(formData.get("tipo_documento"));
   if (tipo !== "DNI") return { errores: ["Documento rechazado: solo se presta a nacionales (peruanos) con DNI vigente. No se acepta carné de extranjería, pasaporte ni extranjeros no domiciliados."] };
-  if (formData.get("verificado") !== "on")
-    return { errores: ["Confirme que verificó el DNI físico del cliente y que el nombre coincide exactamente."] };
   const dni = String(formData.get("dni") ?? "").trim();
   if (!DNI_VALIDO.test(dni)) return { errores: ["El DNI debe tener exactamente 8 dígitos."] };
-  const agenciaId = s.usuario.agencia_id ?? Number(formData.get("agencia"));
-  if (!agenciaId) return { errores: ["Seleccione la agencia donde se otorga el préstamo."] };
-  const fecha = String(formData.get("fecha") || s.hoy);
-  if (!esFechaValida(fecha)) return { errores: ["Fecha del préstamo inválida."] };
+  const id_ = leerDatos<IdentidadFirmada>((await cookies()).get(COOKIE_RENIEC)?.value);
+  if (!id_ || id_.persona.dni !== dni) return { errores: ["Consulte el DNI en RENIEC antes de registrar el préstamo."] };
+  if (formData.get("verificado") !== "on")
+    return { errores: ["Confirme que verificó el DNI físico del cliente y que el nombre coincide exactamente."] };
+  const persona = { ...id_.persona };
+  if (id_.fuente === "reniec") {
+    // La API devuelve solo los nombres: la fecha de nacimiento y la caducidad se toman del DNI físico.
+    persona.fecha_nacimiento = leerFecha(formData.get("fecha_nacimiento"));
+    persona.fecha_caducidad = formData.get("no_caduca") === "on" ? null : leerFecha(formData.get("fecha_caducidad"));
+    const err: string[] = [];
+    if (!persona.fecha_nacimiento) err.push("Ingrese la fecha de nacimiento del DNI (dd/mm/aaaa).");
+    if (formData.get("no_caduca") !== "on" && !persona.fecha_caducidad) err.push("Ingrese la fecha de caducidad del DNI (dd/mm/aaaa) o marque «No caduca».");
+    if (err.length) return { errores: err };
+  }
+  const fecha = leerFecha(formData.get("fecha")) ?? s.hoy;
   let id: number;
   try {
     id = await otorgarPrestamo(db(), {
@@ -106,21 +189,26 @@ export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Pr
       telefono: String(formData.get("telefono") ?? "").trim(),
       direccion: String(formData.get("direccion") ?? "").trim(),
       usuarioId: s.usuario.id,
-      agenciaId,
+      agenciaId: s.usuario.agencia_id!,
+      cajaId: s.caja!.id,
+      persona: { ...persona, fuente: id_.fuente },
     }, s.hoy);
   } catch (e) {
     return { errores: mensajeError(e) };
   }
+  (await cookies()).delete(COOKIE_RENIEC);
   revalidatePath("/");
   redirect(`/prestamos/${id}?nuevo=1`);
 }
 
 export async function pagar(_: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
-  const s = await obtenerSesion();
+  const s = await exigir("asesor", true);
+  if (typeof s === "string") return { errores: [s] };
   const medio = String(formData.get("medio")) as MedioPago;
   if (!MEDIOS_PAGO.includes(medio)) return { errores: ["Seleccione el medio de pago."] };
-  const agenciaId = s.usuario.agencia_id ?? Number(formData.get("agencia"));
-  if (!agenciaId) return { errores: ["Seleccione la agencia donde se recibe el pago."] };
+  // La agencia que cobra es la de la caja abierta del asesor.
+  const agenciaId = Number(formData.get("agencia"));
+  if (agenciaId !== s.caja!.agencia_id) return { errores: ["Solo puede cobrar en la agencia cuya caja tiene abierta."] };
   const prestamoId = Number(formData.get("prestamo"));
   let id: number;
   try {
@@ -131,6 +219,7 @@ export async function pagar(_: EstadoFormulario, formData: FormData): Promise<Es
       nroOperacion: String(formData.get("nro_operacion") ?? ""),
       usuarioId: s.usuario.id,
       agenciaId,
+      cajaId: s.caja!.id,
     }, s.hoy);
   } catch (e) {
     return { errores: mensajeError(e) };
@@ -139,18 +228,91 @@ export async function pagar(_: EstadoFormulario, formData: FormData): Promise<Es
   redirect(`/comprobantes/${id}?nuevo=1`);
 }
 
+// ---------------- Caja ----------------
+
+export async function abrirCajaAccion(_: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
+  const s = await exigir("asesor");
+  if (typeof s === "string") return { errores: [s] };
+  const [u] = await db()`select clave_hash from usuarios where id = ${s.usuario.id}`;
+  if (!verificarClave(String(formData.get("clave") ?? ""), u?.clave_hash)) return { errores: ["Clave del asesor incorrecta."] };
+  const [ag] = await db()`select serie from agencias where id = ${s.usuario.agencia_id}`;
+  try {
+    await abrirCaja(db(), {
+      agenciaId: s.usuario.agencia_id!,
+      serie: ag.serie,
+      usuarioId: s.usuario.id,
+      fecha: s.hoy,
+      codigo: String(formData.get("codigo") ?? ""),
+      saldoInicial: aCentimos(String(formData.get("saldo_inicial") ?? "")),
+    });
+  } catch (e) {
+    return { errores: mensajeError(e) };
+  }
+  revalidatePath("/", "layout");
+  redirect("/caja?abierta=1");
+}
+
+export async function remesaAccion(_: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
+  const s = await exigir("asesor", true);
+  if (typeof s === "string") return { errores: [s] };
+  const tipo = String(formData.get("tipo")) === "remesa_salida" ? "remesa_salida" : "remesa_ingreso";
+  try {
+    await registrarRemesa(db(), {
+      cajaId: s.caja!.id,
+      agenciaId: s.usuario.agencia_id!,
+      hoy: s.hoy,
+      tipo,
+      monto: aCentimos(String(formData.get("monto") ?? "")),
+      codigo: String(formData.get("codigo") ?? ""),
+    });
+  } catch (e) {
+    return { errores: mensajeError(e) };
+  }
+  revalidatePath("/caja");
+  return { errores: [], ok: tipo === "remesa_ingreso" ? "Remesa recibida y sumada a la caja." : "Remesa enviada a bóveda y descontada de la caja." };
+}
+
+export async function cerrarCajaAccion(_: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
+  const s = await exigir("asesor");
+  if (typeof s === "string") return { errores: [s] };
+  const cajaId = Number(formData.get("caja"));
+  if (cajaId !== s.caja?.id && cajaId !== s.cajaPendiente?.id) return { errores: ["Caja no válida."] };
+  const denominaciones: Record<string, number> = {};
+  let declarado = 0;
+  for (const v of DENOMINACIONES) {
+    const n = Number(formData.get(`den_${v}`) || 0);
+    if (!Number.isInteger(n) || n < 0) return { errores: [`Cantidad inválida para S/ ${v.toFixed(2)}.`] };
+    if (n) denominaciones[v.toFixed(2)] = n;
+    declarado += n * Math.round(v * 100);
+  }
+  try {
+    await cerrarCaja(db(), { cajaId, agenciaId: s.usuario.agencia_id!, declarado, denominaciones, observacion: String(formData.get("observacion") ?? "") });
+  } catch (e) {
+    return { errores: mensajeError(e) };
+  }
+  revalidatePath("/", "layout");
+  redirect(`/caja?cerrada=${cajaId}`);
+}
+
+// ---------------- Padrón local (respaldo) y demo ----------------
+
 export async function agregarPersonaPadron(_: EstadoFormulario, formData: FormData): Promise<EstadoFormulario> {
+  const s = await exigir("asesor", true);
+  if (typeof s === "string") return { errores: [s] };
   const g = (k: string) => String(formData.get(k) ?? "").trim().replace(/\s+/g, " ").toUpperCase();
   const dni = g("dni");
   if (!DNI_VALIDO.test(dni)) return { errores: ["El DNI debe tener 8 dígitos."] };
   if (!g("nombres") || !g("apellido_paterno") || !g("apellido_materno"))
     return { errores: ["Complete nombres y ambos apellidos tal como figuran en el DNI."] };
-  const cad = String(formData.get("fecha_caducidad") ?? "");
+  const nac = leerFecha(formData.get("fecha_nacimiento"));
+  if (!nac) return { errores: ["Ingrese la fecha de nacimiento (dd/mm/aaaa)."] };
+  const cadTxt = String(formData.get("fecha_caducidad") ?? "").trim();
+  const cad = cadTxt ? leerFecha(cadTxt) : null;
+  if (cadTxt && !cad) return { errores: ["Fecha de caducidad inválida (dd/mm/aaaa)."] };
   try {
     await db()`
-      insert into padron_reniec (dni, nombres, apellido_paterno, apellido_materno, fecha_caducidad, fallecido)
-      values (${dni}, ${g("nombres")}, ${g("apellido_paterno")}, ${g("apellido_materno")},
-              ${esFechaValida(cad) ? cad : null}, ${formData.get("fallecido") === "on"})`;
+      insert into padron_reniec (dni, nombres, apellido_paterno, apellido_materno, fecha_nacimiento, fecha_caducidad, fallecido)
+      values (${dni}, ${g("nombres")}, ${g("apellido_paterno")}, ${g("apellido_materno")}, ${nac}, ${cad}, ${formData.get("fallecido") === "on"})`;
   } catch (e) {
     const m = mensajeError(e);
     return { errores: m[0] === "El registro ya existe." ? [`El DNI ${dni} ya está en el padrón.`] : m };
@@ -160,9 +322,10 @@ export async function agregarPersonaPadron(_: EstadoFormulario, formData: FormDa
 }
 
 export async function reiniciarDemo(formData: FormData) {
+  const s = await leerSesion();
+  if (!s) redirect("/login");
   if (formData.get("confirmar") !== "REINICIAR") redirect("/padron?reinicio=cancelado");
-  const s = await obtenerSesion();
   await sembrar(db(), s.hoy);
   revalidatePath("/", "layout");
-  redirect("/?reinicio=ok");
+  redirect(s.usuario.rol === "gerente" ? "/gerente?reinicio=ok" : "/caja?reinicio=ok");
 }

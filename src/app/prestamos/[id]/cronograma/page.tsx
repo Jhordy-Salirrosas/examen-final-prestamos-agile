@@ -4,13 +4,13 @@ import { db } from "@/lib/db";
 import { formatoFecha, formatoFechaLarga } from "@/lib/fechas";
 import { MORA_DIARIA, soles, TASA_PERIODO } from "@/lib/negocio";
 import { cargarPrestamos } from "@/lib/repositorio";
-import { obtenerSesion } from "@/lib/sesion";
+import { sesionLectura } from "@/lib/sesion";
 import BotonImprimir from "../../../componentes/BotonImprimir";
 
 export default async function Cronograma({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^\d+$/.test(id)) notFound();
-  const s = await obtenerSesion();
+  const s = await sesionLectura();
   const [p] = await cargarPrestamos(db(), s.hoy, { prestamoId: Number(id) });
   if (!p) notFound();
   const total = p.plan.reduce((a, c) => a + c.cuota, 0);

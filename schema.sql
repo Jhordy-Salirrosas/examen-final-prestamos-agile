@@ -6,6 +6,8 @@
 -- la fecha actual (real o simulada), por eso nunca quedan desactualizados.
 -- =====================================================================
 
+drop table if exists caja_movimientos cascade;
+drop table if exists cajas cascade;
 drop table if exists pago_detalle cascade;
 drop table if exists pagos cascade;
 drop table if exists cuotas cascade;
@@ -28,6 +30,8 @@ create table usuarios (
   nombre      text not null,
   rol         text not null check (rol in ('asesor', 'gerente')),
   agencia_id  smallint references agencias(id),
+  usuario     text unique,                    -- nombre de usuario para el login
+  clave_hash  text,                           -- scrypt: sal:hash (nunca la clave en texto)
   check ((rol = 'asesor') = (agencia_id is not null))
 );
 
@@ -41,7 +45,9 @@ create table padron_reniec (
   fecha_nacimiento  date,
   nacionalidad      text not null default 'PERUANA',
   fecha_caducidad   date,                    -- null = no caduca (mayores de 60 años)
-  fallecido         boolean not null default false
+  fallecido         boolean not null default false,
+  fuente            text not null default 'local' check (fuente in ('local', 'reniec')),
+  consultado_en     timestamptz             -- última consulta a la API RENIEC (Decolecta)
 );
 
 create table clientes (
@@ -104,6 +110,40 @@ create table pagos (
 create index on pagos (prestamo_id);
 create index on pagos (agencia_id);
 
+-- Caja de la agencia (estilo Hermes): una por agencia y día. Se abre con el código de la
+-- remesa enviada por bóveda y la clave del asesor; se cierra con arqueo (esperado vs declarado).
+create table cajas (
+  id                  bigint generated always as identity primary key,
+  agencia_id          smallint not null references agencias(id),
+  usuario_id          smallint not null references usuarios(id),
+  fecha               date not null,
+  codigo_remesa       text not null,
+  saldo_inicial       numeric(12,2) not null check (saldo_inicial >= 0),
+  estado              text not null default 'abierta' check (estado in ('abierta', 'cerrada')),
+  abierta_en          timestamptz not null default now(),
+  cerrada_en          timestamptz,
+  esperado            numeric(12,2),
+  declarado           numeric(12,2),
+  diferencia          numeric(12,2),
+  denominaciones      jsonb,
+  observacion         text,
+  unique (agencia_id, fecha)
+);
+
+-- Movimientos de caja: apertura, remesas (ingreso de bóveda / envío a bóveda), desembolsos y cobros.
+create table caja_movimientos (
+  id           bigint generated always as identity primary key,
+  caja_id      bigint not null references cajas(id) on delete cascade,
+  tipo         text not null check (tipo in ('apertura', 'remesa_ingreso', 'remesa_salida', 'desembolso', 'cobro')),
+  medio        text not null default 'efectivo' check (medio in ('efectivo', 'yape', 'transferencia')),
+  monto        numeric(12,2) not null check (monto > 0),
+  referencia   text,
+  prestamo_id  bigint references prestamos(id) on delete set null,
+  pago_id      bigint references pagos(id) on delete set null,
+  creado_en    timestamptz not null default now()
+);
+create index on caja_movimientos (caja_id);
+
 -- La aplicación accede con el rol del servidor; se activa RLS sin políticas
 -- para que la API pública (anon) de Supabase no pueda leer ni escribir.
 alter table agencias enable row level security;
@@ -113,6 +153,8 @@ alter table clientes enable row level security;
 alter table prestamos enable row level security;
 alter table cuotas enable row level security;
 alter table pagos enable row level security;
+alter table cajas enable row level security;
+alter table caja_movimientos enable row level security;
 
 insert into agencias (id, nombre, serie) values
   (1, 'Chimbote', 'B001'),

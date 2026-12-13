@@ -68,3 +68,11 @@ export function nombreMes(f: Fecha): string {
   const d = aDate(f);
   return `${MESES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
+
+/** Lee una fecha escrita como dd/mm/aaaa (o ISO aaaa-mm-dd) y la devuelve en ISO; null si es inválida. */
+export function leerFecha(v: unknown): Fecha | null {
+  const t = String(v ?? "").trim();
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
+  const iso = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : t;
+  return esFechaValida(iso) ? iso : null;
+}

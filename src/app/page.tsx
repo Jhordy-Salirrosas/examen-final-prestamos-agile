@@ -2,41 +2,40 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { diferenciaDias, finDeMes, formatoFecha, inicioDeMes, nombreMes, sumarDias } from "@/lib/fechas";
 import { soles, visibleEnVistaInicial, type EstadoPrestamo } from "@/lib/negocio";
-import { calcularKpis, carteraPorAgencia, distribucionPorEstado, vencimientosProximos } from "@/lib/indicadores";
-import { cargarPrestamos, listarAgencias, type PrestamoCompleto } from "@/lib/repositorio";
-import { obtenerSesion } from "@/lib/sesion";
+import { calcularKpis, distribucionPorEstado, vencimientosProximos } from "@/lib/indicadores";
+import { cargarPrestamos, type PrestamoCompleto } from "@/lib/repositorio";
+import { sesionAsesor } from "@/lib/sesion";
 import { Leyenda, TablaPrestamos } from "./componentes/ui";
-import { BarrasApiladas, Columnas, Dona, fmtSoles } from "./componentes/graficos";
+import { Columnas, Dona, fmtSoles } from "./componentes/graficos";
 import { COLOR } from "./componentes/colores";
 
-type Params = Promise<{ q?: string; estado?: string; agencia?: string; reinicio?: string }>;
+type Params = Promise<{ q?: string; estado?: string; reinicio?: string }>;
 
 const ORDEN: Record<string, number> = { rojo: 0, amarillo: 1, verde: 2, ninguno: 3, morado: 4, negro: 5 };
 const sinTildes = (t: string) => t.toLocaleLowerCase("es").normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 export default async function Inicio({ searchParams }: { searchParams: Params }) {
   const sp = await searchParams;
-  const s = await obtenerSesion();
+  const s = await sesionAsesor();
   const sql = db();
-  const [todos, agencias] = await Promise.all([cargarPrestamos(sql, s.hoy), listarAgencias(sql)]);
+  const todos = await cargarPrestamos(sql, s.hoy);
 
   const q = (sp.q ?? "").trim();
   const estado = (sp.estado ?? "") as EstadoPrestamo | "";
-  const agencia = sp.agencia ?? "";
-  const buscando = Boolean(q || estado || agencia);
-  const miAgencia = s.usuario.agencia_id;
-  const ambito = miAgencia === null ? todos : todos.filter((p) => p.agenciaId === miAgencia);
+  const buscando = Boolean(q || estado);
+  const miAgencia: number | null = s.usuario.agencia_id;
+  // La cartera del asesor es SOLO su agencia (los préstamos de otras agencias se ven en Consulta, para cobro interagencia).
+  const ambito = todos.filter((p) => p.agenciaId === miAgencia);
 
   let lista: PrestamoCompleto[];
   if (!buscando) {
     // Vista inicial: préstamos de MI agencia vigentes en el mes actual + morosos.
     lista = ambito.filter((p) => visibleEnVistaInicial(p.ev));
   } else {
-    // Búsqueda: cualquier estado y cualquier agencia (pagados, extrajudiciales y otras agencias).
+    // Búsqueda en la cartera de la agencia: cualquier estado (pagados y extrajudiciales incluidos).
     const qn = sinTildes(q);
-    lista = todos.filter((p) => {
+    lista = ambito.filter((p) => {
       if (estado && p.ev.estado !== estado) return false;
-      if (agencia && String(p.agenciaId) !== agencia) return false;
       if (!qn) return true;
       const texto = sinTildes(`${p.cliente.nombre} ${p.cliente.dni} ${p.codigo}`);
       return qn.split(/\s+/).every((t) => texto.includes(t));
@@ -51,11 +50,10 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
   const dist = distribucionPorEstado(ambito);
   const venc = vencimientosProximos(ambito, s.hoy, 30);
   const totalVenc = venc.reduce((t, d) => t + d.monto, 0);
-  const nombreAmbito = miAgencia ? `la agencia ${s.usuario.agencia}` : "todas las agencias";
+  const nombreAmbito = `la agencia ${s.usuario.agencia}`;
 
   return (
     <>
-      {sp.reinicio === "ok" && <div className="alerta ok">Datos de demostración reiniciados en Supabase.</div>}
 
       {!buscando && (
         <>
@@ -94,7 +92,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
             <div className="kpi verde" data-kpi="recaudado">
               <div className="t"><i className="punto" />Recaudado en {nombreMes(s.hoy)}</div>
               <div className="v">{soles(k.recaudadoMes)}</div>
-              <div className="s"><b>{k.pagosMes}</b> pagos recibidos {miAgencia ? "en la agencia" : "en las agencias"}</div>
+              <div className="s"><b>{k.pagosMes}</b> pagos recibidos en la agencia</div>
             </div>
             <div className="kpi rojo" data-kpi="mora">
               <div className="t"><i className="punto" />Mora acumulada</div>
@@ -137,26 +135,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
                 }))}
               />
             </div>
-            {miAgencia === null ? (
-              <div className="panel">
-                <h2>Cartera por agencia</h2>
-                <p className="nota">Capital pendiente por agencia y situación.</p>
-                <BarrasApiladas
-                  titulo="Cartera (capital pendiente) por agencia"
-                  series={[
-                    { nombre: "Al día", color: COLOR.alDia },
-                    { nombre: "Moroso", color: COLOR.rojo },
-                    { nombre: "Extrajudicial", color: COLOR.morado },
-                  ]}
-                  filas={carteraPorAgencia(todos, agencias.map((a) => a.id)).map((c) => ({
-                    etiqueta: agencias.find((a) => a.id === c.agenciaId)!.nombre,
-                    valores: [c.alDia, c.enMora, c.extrajudicial],
-                  }))}
-                />
-              </div>
-            ) : (
-              <RecaudacionDelMes pagos={pagos.filter((g) => g.agencia_id === miAgencia)} hoy={s.hoy} agencia={s.usuario.agencia!} />
-            )}
+            <RecaudacionDelMes pagos={pagos.filter((g) => g.agencia_id === miAgencia)} hoy={s.hoy} agencia={s.usuario.agencia} />
           </section>
         </>
       )}
@@ -169,8 +148,8 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
             </h2>
             <p className="subtitulo" style={{ fontSize: 13 }}>
               {buscando
-                ? "La búsqueda incluye todas las agencias y todos los estados (pagados y extrajudiciales)."
-                : `Vista inicial: vigentes con cuota en ${nombreMes(s.hoy)} y morosos. Pagados, extrajudiciales y préstamos de otras agencias aparecen solo al buscar.`}
+                ? `Búsqueda en la cartera de la agencia ${s.usuario.agencia} (todos los estados). Para cobrar un préstamo de otra agencia use Consulta.`
+                : `Vista inicial: vigentes con cuota en ${nombreMes(s.hoy)} y morosos. Pagados y extrajudiciales aparecen al buscar.`}
             </p>
           </div>
         </div>
@@ -189,21 +168,15 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
               <option value="extrajudicial">Extrajudicial</option>
             </select>
           </div>
-          <div className="campo">
-            <label htmlFor="agencia">Agencia</label>
-            <select id="agencia" name="agencia" defaultValue={agencia}>
-              <option value="">Todas</option>
-              {agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-            </select>
-          </div>
           <button type="submit">Buscar</button>
           {buscando && <Link href="/" className="boton sec">Volver a la vista inicial</Link>}
+          <Link href="/consulta" className="boton sec">Consulta interagencia →</Link>
         </form>
         <div style={{ margin: "14px 0 10px" }}><Leyenda /></div>
         <TablaPrestamos lista={lista} hoy={s.hoy} />
         <p className="muted" style={{ marginBottom: 0, fontSize: 13 }}>
           Mostrando {lista.length} préstamo(s).
-          {!buscando && ocultos > 0 && ` Hay ${ocultos} préstamo(s) más de ${miAgencia ? "esta agencia" : "las agencias"} (pagados, extrajudiciales o de otros meses): use la búsqueda para verlos.`}
+          {!buscando && ocultos > 0 && ` Hay ${ocultos} préstamo(s) más de esta agencia (pagados, extrajudiciales o de otros meses): use la búsqueda para verlos.`}
         </p>
       </div>
     </>

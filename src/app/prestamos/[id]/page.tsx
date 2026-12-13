@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { formatoFecha, sumarDias } from "@/lib/fechas";
 import { ETIQUETA_ESTADO, MORA_DIARIA, resumirCliente, soles, TASA_PERIODO } from "@/lib/negocio";
 import { cargarPrestamos, listarAgencias, type PrestamoCompleto } from "@/lib/repositorio";
-import { obtenerSesion } from "@/lib/sesion";
+import { sesionLectura } from "@/lib/sesion";
 import { Badges } from "../../componentes/ui";
 import FormPago from "./FormPago";
 
@@ -21,7 +21,8 @@ export default async function DetallePrestamo({
   const { id } = await params;
   const sp = await searchParams;
   if (!/^\d+$/.test(id)) notFound();
-  const s = await obtenerSesion();
+  const s = await sesionLectura();
+  const esGerente = s.usuario.rol === "gerente";
   const sql = db();
   const [p] = await cargarPrestamos(sql, s.hoy, { prestamoId: Number(id) });
   if (!p) notFound();
@@ -33,6 +34,8 @@ export default async function DetallePrestamo({
   const pct = (v: number) => (totalCuotas ? (v / totalCuotas) * 100 : 0);
   const cuotasPagadas = ev.cuotas.filter((c) => c.situacion === "pagada").length;
   const eventos = lineaDeTiempo(p, s.hoy);
+  const interagencia = !esGerente && p.agenciaId !== s.usuario.agencia_id;
+  const volver = esGerente ? "/gerente" : interagencia ? "/consulta" : "/";
   const moraDiaria = ev.deudaVencida > 0 && !ev.moraDetenidaHasta && ev.estado === "moroso" ? Math.round(ev.deudaVencida * MORA_DIARIA) : 0;
 
   return (
@@ -42,6 +45,13 @@ export default async function DetallePrestamo({
           Préstamo registrado. Entregue al cliente su <Link href={`/prestamos/${p.id}/cronograma`}>cronograma de pagos</Link>.
         </div>
       )}
+      {interagencia && (
+        <div className="alerta info" data-testid="banner-interagencia">
+          <b>Préstamo de la agencia {p.agencia}</b> (consulta para cobro interagencia). Puede registrar el pago: entra a la caja de la
+          agencia {s.usuario.agencia} y el comprobante sale con su serie.
+        </div>
+      )}
+      {esGerente && <div className="alerta info">Vista de solo lectura (gerencia).</div>}
       <div className="encabezado">
         <div>
           <h1>Préstamo {p.codigo}</h1>
@@ -52,7 +62,7 @@ export default async function DetallePrestamo({
         </div>
         <div className="fila">
           <Link className="boton" href={`/prestamos/${p.id}/cronograma`}>Cronograma para el cliente</Link>
-          <Link className="boton sec" href="/">Volver</Link>
+          <Link className="boton sec" href={volver}>Volver</Link>
         </div>
       </div>
 
@@ -158,15 +168,19 @@ export default async function DetallePrestamo({
         <div>
           <div className="panel">
             <h2>Registrar pago</h2>
-            <FormPago
-              prestamoId={p.id}
-              plan={p.plan}
-              pagos={p.pagos.map((x) => ({ id: x.id, fecha: x.fecha, monto: x.monto }))}
-              hoy={s.hoy}
-              agencias={agencias}
-              agenciaUsuario={s.usuario.agencia_id}
-              agenciaPrestamo={p.agencia}
-            />
+            {esGerente ? (
+              <p className="muted">El gerente tiene acceso de solo lectura: los pagos los registra el asesor con la caja abierta.</p>
+            ) : (
+              <FormPago
+                prestamoId={p.id}
+                plan={p.plan}
+                pagos={p.pagos.map((x) => ({ id: x.id, fecha: x.fecha, monto: x.monto }))}
+                hoy={s.hoy}
+                agencias={agencias}
+                cajasAbiertas={s.cajaAbierta && s.caja ? [s.caja.agencia_id] : []}
+                agenciaPrestamo={p.agencia}
+              />
+            )}
           </div>
           <div className="panel">
             <h2>Línea de tiempo de pagos</h2>

@@ -5,6 +5,9 @@
 import { finDeMes, sumarDias, type Fecha } from "./fechas";
 import { evaluarPrestamo, generarCronograma, resumirCliente, validarSolicitud, verificarIdentidad, type MedioPago } from "./negocio";
 import { calcularPago, type Q } from "./repositorio";
+import { hashClave } from "./auth";
+import { CUENTAS_DEMO } from "./cuentas";
+import { remesaApertura } from "./caja";
 
 type Persona = [dni: string, nombres: string, paterno: string, materno: string, nacimiento: string, caducidad: string | null, fallecido?: boolean];
 
@@ -126,6 +129,18 @@ export function escenarios(H: Fecha): Escenario[] {
 }
 
 const usuarioDe = (agencia: number) => agencia; // usuarios 1..5 = asesores de cada agencia
+
+/** Reparte un monto en billetes y monedas (para el arqueo de ejemplo). */
+function denominar(centimos: number): Record<string, number> {
+  const r: Record<string, number> = {};
+  let resto = centimos;
+  for (const v of [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 1]) {
+    const n = Math.floor(resto / v);
+    if (n) r[(v / 100).toFixed(2)] = n;
+    resto -= n * v;
+  }
+  return r;
+}
 const SERIES = ["", "B001", "B002", "B003", "B004", "B005"];
 
 export async function sembrar(sql: Q, hoy: Fecha) {
@@ -206,9 +221,59 @@ export async function sembrar(sql: Q, hoy: Fecha) {
     detalle: g.detalle,
   }));
 
+  // ---------- Cajas: últimos 6 días cerradas con arqueo; hoy, abierta solo si ya hubo movimientos ----------
+  const cajas: Record<string, unknown>[] = [];
+  const movs: Record<string, unknown>[] = [];
+  const hora = (f: Fecha, h: string) => `${f}T${h}:00-05:00`;
+  // Diferencias de arqueo de ejemplo (faltante / sobrante) para el reporte del gerente.
+  const diferencias: Record<string, [number, string]> = {
+    [`3|${sumarDias(hoy, -2)}`]: [-1000, "Faltante de S/ 10.00: vuelto entregado de más a un cliente; el asesor repone."],
+    [`4|${sumarDias(hoy, -3)}`]: [50, "Sobrante de S/ 0.50 por redondeo de vuelto; se deposita en bóveda."],
+  };
+  for (let k = -6; k <= 0; k++) {
+    const fecha = sumarDias(hoy, k);
+    for (const agencia of [1, 2, 3, 4, 5]) {
+      const desembolsos = prestamos.filter((p) => p.agencia_id === agencia && p.fecha === fecha);
+      const cobros = filasPagos.filter((g) => g.agencia_id === agencia && g.fecha === fecha);
+      if (k === 0 && !desembolsos.length && !cobros.length) continue; // hoy: la abre el asesor en la demo
+      const id = cajas.length + 1;
+      const rem = remesaApertura(agencia, SERIES[agencia], fecha);
+      let caja = rem.monto;
+      let t = 0;
+      const mov = (tipo: string, monto: number, extra: Record<string, unknown> = {}) =>
+        movs.push({ caja_id: id, tipo, medio: "efectivo", monto: monto / 100, referencia: null, prestamo_id: null, pago_id: null,
+          creado_en: hora(fecha, `${String(8 + Math.floor(t / 4)).padStart(2, "0")}:${String((t++ % 4) * 15).padStart(2, "0")}`), ...extra });
+      mov("apertura", rem.monto, { referencia: rem.codigo });
+      for (const g of cobros) {
+        const monto = Math.round(Number(g.monto) * 100);
+        mov("cobro", monto, { medio: g.medio, referencia: g.comprobante, prestamo_id: g.prestamo_id, pago_id: g.id });
+        if (g.medio === "efectivo") caja += monto;
+      }
+      for (const p of desembolsos) {
+        const monto = Math.round(Number(p.capital) * 100);
+        if (monto > caja) {
+          const falta = Math.ceil((monto - caja) / 100000) * 100000;
+          mov("remesa_ingreso", falta, { referencia: `REM-${SERIES[agencia]}-${fecha.slice(8)}${fecha.slice(5, 7)}${fecha.slice(2, 4)}-B` });
+          caja += falta;
+        }
+        mov("desembolso", monto, { referencia: `P-${String(p.id).padStart(5, "0")}`, prestamo_id: p.id });
+        caja -= monto;
+      }
+      const abierta = k === 0;
+      const [dif, obs] = diferencias[`${agencia}|${fecha}`] ?? [0, null];
+      cajas.push({
+        id, agencia_id: agencia, usuario_id: usuarioDe(agencia), fecha, codigo_remesa: rem.codigo, saldo_inicial: rem.monto / 100,
+        estado: abierta ? "abierta" : "cerrada", abierta_en: hora(fecha, "08:00"), cerrada_en: abierta ? null : hora(fecha, "18:30"),
+        esperado: abierta ? null : caja / 100, declarado: abierta ? null : (caja + dif) / 100, diferencia: abierta ? null : dif / 100,
+        denominaciones: abierta ? null : denominar(caja + dif), observacion: obs,
+      });
+    }
+  }
+
   await sql.begin(async (tx) => {
     const q = tx as unknown as Q;
-    await q`truncate pagos, cuotas, prestamos, clientes, padron_reniec restart identity cascade`;
+    await q`truncate caja_movimientos, cajas, pagos, cuotas, prestamos, clientes, padron_reniec restart identity cascade`;
+    for (const c of CUENTAS_DEMO) await q`update usuarios set usuario = ${c.usuario}, clave_hash = ${hashClave(c.clave)} where id = ${c.id}`;
     await q`insert into padron_reniec ${q(personas)}`;
     await q`insert into clientes (id, dni, nombres, apellido_paterno, apellido_materno, telefono, direccion)
             overriding system value select * from jsonb_to_recordset(${q.json(clientes as never)})
@@ -229,6 +294,16 @@ export async function sembrar(sql: Q, hoy: Fecha) {
     await q`select setval(pg_get_serial_sequence('prestamos', 'id'), ${prestamos.length})`;
     await q`select setval(pg_get_serial_sequence('pagos', 'id'), ${Math.max(1, filasPagos.length)}, ${filasPagos.length > 0})`;
     await q`select setval('comprobante_seq', ${Math.max(1, filasPagos.length)}, ${filasPagos.length > 0})`;
+    if (cajas.length) {
+      await q`insert into cajas (id, agencia_id, usuario_id, fecha, codigo_remesa, saldo_inicial, estado, abierta_en, cerrada_en, esperado, declarado, diferencia, denominaciones, observacion)
+              overriding system value select * from jsonb_to_recordset(${q.json(cajas as never)})
+              as t(id bigint, agencia_id smallint, usuario_id smallint, fecha date, codigo_remesa text, saldo_inicial numeric, estado text,
+                   abierta_en timestamptz, cerrada_en timestamptz, esperado numeric, declarado numeric, diferencia numeric, denominaciones jsonb, observacion text)`;
+      await q`insert into caja_movimientos (caja_id, tipo, medio, monto, referencia, prestamo_id, pago_id, creado_en)
+              select * from jsonb_to_recordset(${q.json(movs as never)})
+              as t(caja_id bigint, tipo text, medio text, monto numeric, referencia text, prestamo_id bigint, pago_id bigint, creado_en timestamptz)`;
+    }
+    await q`select setval(pg_get_serial_sequence('cajas', 'id'), ${Math.max(1, cajas.length)}, ${cajas.length > 0})`;
   });
   return { personas: personas.length, prestamos: prestamos.length, pagos: filasPagos.length };
 }

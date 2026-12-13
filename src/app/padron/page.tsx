@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { formatoFecha } from "@/lib/fechas";
 import { nombreCompleto, verificarIdentidad } from "@/lib/negocio";
 import { listarPadron } from "@/lib/repositorio";
-import { obtenerSesion } from "@/lib/sesion";
+import { sesionAsesor } from "@/lib/sesion";
 import { reiniciarDemo } from "../acciones";
 import FormPersona from "./FormPersona";
 
@@ -10,7 +10,7 @@ const sinTildes = (t: string) => t.toLocaleLowerCase("es").normalize("NFD").repl
 
 export default async function Padron({ searchParams }: { searchParams: Promise<{ reinicio?: string; q?: string }> }) {
   const sp = await searchParams;
-  const s = await obtenerSesion();
+  const s = await sesionAsesor();
   const todas = await listarPadron(db());
   const q = sinTildes((sp.q ?? "").trim());
   const personas = q ? todas.filter((p) => sinTildes(`${p.dni} ${nombreCompleto(p)}`).includes(q)) : todas;
@@ -19,17 +19,17 @@ export default async function Padron({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <div className="encabezado"><div>
-      <h1>Padrón RENIEC (fuente de identidad)</h1>
+      <h1>Padrón local (respaldo de RENIEC)</h1>
       <p className="subtitulo">
-        El sistema no permite escribir el nombre del cliente: lo toma de esta fuente oficial por DNI, exacto con tildes y Ñ,
-        y verifica que sea peruano, con DNI vigente y no fallecido. En producción esta tabla se reemplaza por la consulta en
-        línea a RENIEC; aquí se puede ampliar para probar con cualquier persona.
+        La identidad se consulta <b>en línea a RENIEC</b> (API Decolecta). Este padrón local es solo el <b>respaldo</b> que se usa
+        si la API falla, y siempre se declara así en pantalla. Contiene las personas de demostración y las identidades ya
+        verificadas en RENIEC de los clientes registrados.
       </p>
       </div></div>
       <section className="kpis">
         <div className="kpi azul"><div className="t"><i className="punto" />Personas en el padrón</div><div className="v">{todas.length}</div><div className="s"><b>{conPrestamo}</b> ya son clientes</div></div>
-        <div className="kpi verde"><div className="t"><i className="punto" />Aptas para préstamo</div><div className="v">{aptas}</div><div className="s">Peruanas, DNI vigente, no fallecidas</div></div>
-        <div className="kpi rojo"><div className="t"><i className="punto" />No aptas</div><div className="v">{todas.length - aptas}</div><div className="s">DNI caducado o fallecido</div></div>
+        <div className="kpi verde"><div className="t"><i className="punto" />Aptas para préstamo</div><div className="v">{aptas}</div><div className="s">Peruanas, DNI vigente, 18–80 años, no fallecidas</div></div>
+        <div className="kpi rojo"><div className="t"><i className="punto" />No aptas</div><div className="v">{todas.length - aptas}</div><div className="s">DNI caducado, fallecido o fuera de 18–80 años</div></div>
       </section>
       <div className="grid2">
         <div className="panel">
@@ -38,6 +38,7 @@ export default async function Padron({ searchParams }: { searchParams: Promise<{
         </div>
         <div className="panel">
           <h2>Datos de demostración</h2>
+          {sp.reinicio === "ok" && <div className="alerta ok">Datos de demostración reiniciados en Supabase.</div>}
           <p>
             Borra clientes, préstamos y pagos y vuelve a cargar la semilla <b>relativa a la fecha actual ({formatoFecha(s.hoy)})</b>:
             préstamos que vencen hoy, esta semana, morosos, con amortización parcial, pagados, extrajudiciales, un moroso que pasa a
@@ -66,7 +67,7 @@ export default async function Padron({ searchParams }: { searchParams: Promise<{
         </div>
         <div className="tabla-marco"><div className="tabla-scroll">
         <table>
-          <thead><tr><th>DNI</th><th>Nombre completo</th><th>Nacionalidad</th><th>Caducidad DNI</th><th>Situación</th><th>Cliente</th></tr></thead>
+          <thead><tr><th>DNI</th><th>Nombre completo</th><th>Nacimiento</th><th>Caducidad DNI</th><th>Situación</th><th>Origen</th><th>Cliente</th></tr></thead>
           <tbody>
             {personas.map((p) => {
               const err = verificarIdentidad(p, s.hoy);
@@ -74,18 +75,19 @@ export default async function Padron({ searchParams }: { searchParams: Promise<{
                 <tr key={p.dni} className={err.length ? "c-rojo" : ""}>
                   <td>{p.dni}</td>
                   <td><b>{nombreCompleto(p)}</b></td>
-                  <td>{p.nacionalidad}</td>
+                  <td>{p.fecha_nacimiento ? formatoFecha(p.fecha_nacimiento) : "—"}</td>
                   <td>{p.fecha_caducidad ? formatoFecha(p.fecha_caducidad) : "No caduca"}</td>
                   <td>
                     {p.fallecido ? <span className="etiqueta e-negro">Fallecido</span>
-                      : err.length ? <span className="etiqueta e-rojo">DNI caducado</span>
+                      : err.length ? <span className="etiqueta e-rojo" title={err.join(" ")}>{err.some((e) => e.includes("CADUCADO")) ? "DNI caducado" : "No apto"}</span>
                       : <span className="etiqueta e-verde">Apto</span>}
                   </td>
+                  <td>{p.fuente === "reniec" ? <span className="etiqueta e-vigente">Verificado RENIEC</span> : <span className="mini">Demostración</span>}</td>
                   <td>{p.tiene_prestamos ? <span className="etiqueta suave">Cliente</span> : <span className="mini">Sin préstamos</span>}</td>
                 </tr>
               );
             })}
-            {personas.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: "center", padding: 20 }}>Sin resultados.</td></tr>}
+            {personas.length === 0 && <tr><td colSpan={7} className="muted" style={{ textAlign: "center", padding: 20 }}>Sin resultados.</td></tr>}
           </tbody>
         </table>
         </div></div>

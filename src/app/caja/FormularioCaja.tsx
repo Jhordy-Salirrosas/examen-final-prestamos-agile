@@ -1,0 +1,115 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { abrirCajaAccion, cerrarCajaAccion, remesaAccion } from "../acciones";
+import { Errores } from "../componentes/ui";
+import { soles } from "@/lib/negocio";
+
+export function FormApertura({ sugerido }: { sugerido: { codigo: string; monto: number } }) {
+  const [estado, accion, enviando] = useActionState(abrirCajaAccion, { errores: [] });
+  const [codigo, setCodigo] = useState("");
+  const [saldo, setSaldo] = useState("");
+  return (
+    <form action={accion} data-testid="form-apertura">
+      <div className="fila">
+        <div className="campo">
+          <label htmlFor="codigo">Código de remesa</label>
+          <input id="codigo" name="codigo" required placeholder="REM-B000-ddmmaa" autoComplete="off" style={{ textTransform: "uppercase" }} value={codigo} onChange={(e) => setCodigo(e.target.value)} />
+        </div>
+        <div className="campo">
+          <label htmlFor="saldo_inicial">Saldo inicial contado (S/)</label>
+          <input id="saldo_inicial" name="saldo_inicial" type="number" step="0.01" min="0" required value={saldo} onChange={(e) => setSaldo(e.target.value)} />
+        </div>
+        <div className="campo">
+          <label htmlFor="clave-caja">Clave del asesor</label>
+          <input id="clave-caja" name="clave" type="password" required autoComplete="current-password" />
+        </div>
+      </div>
+      <p className="nota">
+        Para la exposición: bóveda envió hoy la remesa <code>{sugerido.codigo}</code> por <b>{soles(sugerido.monto)}</b>. La clave es la
+        misma del login.
+      </p>
+      <Errores errores={estado.errores} />
+      <button type="submit" disabled={enviando}>{enviando ? "Abriendo…" : "Abrir caja"}</button>
+    </form>
+  );
+}
+
+export function FormRemesa() {
+  const [estado, accion, enviando] = useActionState(remesaAccion, { errores: [] });
+  const [tipo, setTipo] = useState("remesa_ingreso");
+  const [codigo, setCodigo] = useState("");
+  const [monto, setMonto] = useState("");
+  return (
+    <form action={accion}>
+      <div className="fila">
+        <div className="campo">
+          <label htmlFor="tipo-remesa">Tipo</label>
+          <select id="tipo-remesa" name="tipo" value={tipo} onChange={(e) => setTipo(e.target.value)}>
+            <option value="remesa_ingreso">Recibida de bóveda (+)</option>
+            <option value="remesa_salida">Enviada a bóveda (−)</option>
+          </select>
+        </div>
+        <div className="campo">
+          <label htmlFor="codigo-remesa">Código de remesa</label>
+          <input id="codigo-remesa" name="codigo" required placeholder="REM-…" style={{ textTransform: "uppercase" }} value={codigo} onChange={(e) => setCodigo(e.target.value)} />
+        </div>
+        <div className="campo">
+          <label htmlFor="monto-remesa">Monto (S/)</label>
+          <input id="monto-remesa" name="monto" type="number" step="0.01" min="0.01" required value={monto} onChange={(e) => setMonto(e.target.value)} />
+        </div>
+        <button type="submit" className="sec" disabled={enviando}>{enviando ? "Registrando…" : "Registrar remesa"}</button>
+      </div>
+      {estado.ok && <div className="alerta ok" style={{ marginTop: 10 }}>{estado.ok}</div>}
+      <Errores errores={estado.errores} />
+    </form>
+  );
+}
+
+export function FormCierre({ cajaId, esperado, denominaciones }: { cajaId: number; esperado: number; denominaciones: number[] }) {
+  const [estado, accion, enviando] = useActionState(cerrarCajaAccion, { errores: [] });
+  const [cant, setCant] = useState<Record<string, string>>({});
+  const [obs, setObs] = useState("");
+  const declarado = denominaciones.reduce((t, v) => t + (Number(cant[v]) || 0) * Math.round(v * 100), 0);
+  const diferencia = declarado - esperado;
+  return (
+    <form action={accion} data-testid="form-cierre">
+      <input type="hidden" name="caja" value={cajaId} />
+      <div className="arqueo">
+        {denominaciones.map((v) => (
+          <label key={v} className="den">
+            <span>{v >= 10 ? "Billete" : v === 0.01 ? "Céntimos" : "Moneda"} S/ {v.toFixed(2)}</span>
+            <input
+              name={`den_${v}`}
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              value={cant[v] ?? ""}
+              onChange={(e) => setCant({ ...cant, [v]: e.target.value })}
+              placeholder="0"
+            />
+            <small>{soles((Number(cant[v]) || 0) * Math.round(v * 100))}</small>
+          </label>
+        ))}
+      </div>
+      <div className="tarjetas" style={{ margin: "12px 0" }}>
+        <div className="tarjeta"><div className="t">Esperado (sistema)</div><div className="v">{soles(esperado)}</div></div>
+        <div className="tarjeta"><div className="t">Declarado (contado)</div><div className="v" data-testid="declarado">{soles(declarado)}</div></div>
+        <div className={`tarjeta ${diferencia === 0 ? "verde" : "rojo"}`}>
+          <div className="t">Diferencia</div>
+          <div className="v" data-testid="diferencia">{diferencia > 0 ? "+" : ""}{soles(diferencia)}</div>
+          <div className="s">{diferencia === 0 ? "Cuadra" : diferencia > 0 ? "Sobrante" : "Faltante"}</div>
+        </div>
+      </div>
+      <div className="campo">
+        <label htmlFor="observacion">Observación {diferencia !== 0 && "(obligatoria si hay diferencia)"}</label>
+        <input id="observacion" name="observacion" maxLength={200} required={diferencia !== 0} value={obs} onChange={(e) => setObs(e.target.value)} />
+      </div>
+      <Errores errores={estado.errores} />
+      <button type="submit" className="peligro" disabled={enviando} style={{ marginTop: 10 }}>
+        {enviando ? "Cerrando…" : "Cerrar caja y registrar arqueo"}
+      </button>
+    </form>
+  );
+}

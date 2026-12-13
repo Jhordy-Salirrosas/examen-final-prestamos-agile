@@ -14,6 +14,9 @@ export const TOPE_CAPITAL = 1_000_000; // S/ 10 000 de capital por cliente (evit
 export const MORA_DIARIA = 0.01; // 1 % diario sobre la deuda atrasada
 export const DIAS_PARA_EXTRAJUDICIAL = 365; // un año moroso sin ningún abono
 export const DIAS_SEMANA = 7; // "vence esta semana" = en los próximos 7 días
+export const EDAD_MIN = 18;
+export const EDAD_MAX = 80;
+export const EDAD_DNI_NO_CADUCA = 60; // el DNI de los mayores de 60 años no caduca
 
 export type Centimos = number;
 export type EstadoPrestamo = "vigente" | "moroso" | "extrajudicial" | "pagado";
@@ -68,6 +71,7 @@ export interface Evaluacion {
   diasAtraso: number;
   proximaCuota: CuotaEstado | null;
   moraDetenidaHasta: Fecha | null; // la mora está suspendida hasta esta fecha (inclusive)
+  moraTopada: boolean; // la mora alcanzó el tope (no supera el capital pendiente)
   extrajudicialDesde: Fecha | null;
   ultimoPago: Fecha | null;
   aplicaciones: Map<number, AplicacionPago>;
@@ -134,6 +138,13 @@ export function evaluarPrestamo(
     for (let k = 0; k < plan.length && plan[k].vencimiento < d; k++) s += plan[k].cuota - pagado[k];
     return s;
   };
+  /** Capital pendiente: lo abonado a una cuota cubre primero su interés y luego su capital. */
+  const capitalPendienteAhora = () => {
+    let s = 0;
+    for (let k = 0; k < plan.length; k++) s += plan[k].amortizacion - Math.min(plan[k].amortizacion, Math.max(0, pagado[k] - plan[k].interes));
+    return s;
+  };
+  let moraTopada = false;
   const cuotaMasAntiguaImpaga = (d: Fecha) => {
     for (let k = 0; k < plan.length && plan[k].vencimiento < d; k++) if (pagado[k] < plan[k].cuota) return plan[k];
     return null;
@@ -174,7 +185,10 @@ export function evaluarPrestamo(
     const atrasada = deudaAtrasada(d);
     if (atrasada > 0) {
       if (!(moraDetenidaHasta && d <= moraDetenidaHasta)) {
-        const diaria = redondear(atrasada * MORA_DIARIA);
+        // Tope: la mora acumulada pendiente nunca supera el capital pendiente.
+        const tope = Math.max(0, capitalPendienteAhora() - mora);
+        const diaria = Math.min(redondear(atrasada * MORA_DIARIA), tope);
+        if (diaria < redondear(atrasada * MORA_DIARIA)) moraTopada = true;
         mora += diaria;
         moraGenerada += diaria;
       }
@@ -238,6 +252,7 @@ export function evaluarPrestamo(
     diasAtraso,
     proximaCuota,
     moraDetenidaHasta: md && md >= hoy && deudaVencida > 0 ? md : null,
+    moraTopada: moraTopada && mora > 0 && mora >= capitalPendiente,
     extrajudicialDesde,
     ultimoPago,
     aplicaciones,
@@ -273,7 +288,15 @@ export interface PersonaReniec {
   apellido_materno: string;
   nacionalidad: string;
   fecha_caducidad: Fecha | null; // null = no caduca (mayores de 60)
+  fecha_nacimiento?: Fecha | null;
   fallecido: boolean;
+}
+
+/** Edad cumplida a la fecha `hoy`. */
+export function edad(nacimiento: Fecha, hoy: Fecha): number {
+  const [a, m, d] = nacimiento.split("-").map(Number);
+  const [ah, mh, dh] = hoy.split("-").map(Number);
+  return ah - a - (mh < m || (mh === m && dh < d) ? 1 : 0);
 }
 
 export function nombreCompleto(p: Pick<PersonaReniec, "nombres" | "apellido_paterno" | "apellido_materno">) {
@@ -291,6 +314,13 @@ export function verificarIdentidad(persona: PersonaReniec | null, hoy: Fecha): s
   if (persona.fallecido) errores.push("El titular del DNI figura como FALLECIDO en RENIEC.");
   if (persona.fecha_caducidad && persona.fecha_caducidad < hoy)
     errores.push(`El DNI está CADUCADO (venció el ${persona.fecha_caducidad.split("-").reverse().join("/")}).`);
+  if (!persona.fecha_nacimiento) errores.push("Ingrese la fecha de nacimiento que figura en el DNI.");
+  else {
+    const e = edad(persona.fecha_nacimiento, hoy);
+    if (e < EDAD_MIN || e > EDAD_MAX) errores.push(`Edad fuera de rango: ${e} años (se presta de ${EDAD_MIN} a ${EDAD_MAX} años).`);
+    if (!persona.fecha_caducidad && e < EDAD_DNI_NO_CADUCA)
+      errores.push("Ingrese la fecha de caducidad del DNI (solo el DNI de mayores de 60 años no caduca).");
+  }
   return errores;
 }
 
@@ -367,3 +397,32 @@ export const ETIQUETA_ESTADO: Record<EstadoPrestamo, string> = {
   extrajudicial: "Extrajudicial",
   pagado: "Pagado",
 };
+
+// ---------- Caja (arqueo) ----------
+
+export type TipoMovimiento = "apertura" | "remesa_ingreso" | "remesa_salida" | "desembolso" | "cobro";
+export interface MovimientoCaja { tipo: TipoMovimiento; monto: Centimos; medio: MedioPago }
+
+export interface Arqueo {
+  saldoInicial: Centimos;
+  remesasIngreso: Centimos;
+  remesasSalida: Centimos;
+  desembolsos: Centimos;
+  cobrosEfectivo: Centimos;
+  cobrosDigitales: Centimos; // Yape y transferencias: no entran al efectivo de la caja
+  esperado: Centimos; // efectivo que debe haber en caja
+}
+
+/** Efectivo esperado = saldo inicial + remesas recibidas + cobros en efectivo − remesas enviadas − desembolsos. */
+export function arqueoCaja(movs: MovimientoCaja[]): Arqueo {
+  const sum = (f: (m: MovimientoCaja) => boolean) => movs.filter(f).reduce((t, m) => t + m.monto, 0);
+  const a = {
+    saldoInicial: sum((m) => m.tipo === "apertura"),
+    remesasIngreso: sum((m) => m.tipo === "remesa_ingreso"),
+    remesasSalida: sum((m) => m.tipo === "remesa_salida"),
+    desembolsos: sum((m) => m.tipo === "desembolso"),
+    cobrosEfectivo: sum((m) => m.tipo === "cobro" && m.medio === "efectivo"),
+    cobrosDigitales: sum((m) => m.tipo === "cobro" && m.medio !== "efectivo"),
+  };
+  return { ...a, esperado: a.saldoInicial + a.remesasIngreso + a.cobrosEfectivo - a.remesasSalida - a.desembolsos };
+}

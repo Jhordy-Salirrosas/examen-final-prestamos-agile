@@ -3,26 +3,26 @@ import { db } from "@/lib/db";
 import { diferenciaDias, formatoFecha, formatoFechaLarga } from "@/lib/fechas";
 import { soles } from "@/lib/negocio";
 import { listaCobranza } from "@/lib/indicadores";
-import { cargarPrestamos, listarAgencias } from "@/lib/repositorio";
-import { obtenerSesion } from "@/lib/sesion";
+import { cargarPrestamos } from "@/lib/repositorio";
+import { sesionAsesor } from "@/lib/sesion";
+import Contacto from "../componentes/Contacto";
 import { Badges } from "../componentes/ui";
 import BotonImprimir from "../componentes/BotonImprimir";
 
-export default async function Cobranza({ searchParams }: { searchParams: Promise<{ agencia?: string }> }) {
-  const sp = await searchParams;
-  const s = await obtenerSesion();
-  const sql = db();
-  const [todos, agencias] = await Promise.all([cargarPrestamos(sql, s.hoy), listarAgencias(sql)]);
-  // El asesor ve solo su agencia; el gerente puede filtrar por agencia.
-  const agencia = s.usuario.agencia_id ?? (sp.agencia ? Number(sp.agencia) : null);
-  const ambito = agencia === null ? todos : todos.filter((p) => p.agenciaId === agencia);
+export default async function Cobranza() {
+  const s = await sesionAsesor();
+  const todos = await cargarPrestamos(db(), s.hoy);
+  // Solo la cartera de la agencia del asesor.
+  const ambito = todos.filter((p) => p.agenciaId === s.usuario.agencia_id);
   const filas = listaCobranza(ambito);
   const total = filas.reduce((t, f) => t + f.aCobrar, 0);
   const totalMora = filas.reduce((t, f) => t + f.p.ev.moraPendiente, 0);
   const proximos = ambito
     .filter((p) => p.ev.color === "verde")
     .sort((a, b) => a.ev.proximaCuota!.vencimiento.localeCompare(b.ev.proximaCuota!.vencimiento));
-  const nombre = agencia ? `Agencia ${agencias.find((a) => a.id === agencia)?.nombre}` : "Todas las agencias";
+  const nombre = `Agencia ${s.usuario.agencia}`;
+  const totalVencido = filas.reduce((t, f) => t + f.p.ev.deudaVencida, 0);
+  const totalHoy = filas.reduce((t, f) => t + f.cuotaHoy, 0);
 
   return (
     <>
@@ -32,18 +32,6 @@ export default async function Cobranza({ searchParams }: { searchParams: Promise
           <p className="subtitulo">Cuotas vencidas y que vencen hoy, ordenadas por el vencimiento más antiguo. Imprima la lista para la ruta de cobranza.</p>
         </div>
         <div className="fila">
-          {s.usuario.agencia_id === null && (
-            <form className="fila">
-              <div className="campo">
-                <label htmlFor="agencia">Agencia</label>
-                <select id="agencia" name="agencia" defaultValue={sp.agencia ?? ""}>
-                  <option value="">Todas</option>
-                  {agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-                </select>
-              </div>
-              <button type="submit" className="sec">Filtrar</button>
-            </form>
-          )}
           <BotonImprimir texto="Imprimir lista" />
         </div>
       </div>
@@ -55,6 +43,7 @@ export default async function Cobranza({ searchParams }: { searchParams: Promise
             <p className="subtitulo" style={{ fontSize: 13 }}>{formatoFechaLarga(s.hoy)} · Préstamos Costa Norte</p>
           </div>
           <div className="tarjetas" style={{ minWidth: 420 }}>
+            <div className="tarjeta"><div className="t">Vencido + cuotas de hoy</div><div className="v">{soles(totalVencido + totalHoy)}</div></div>
             <div className="tarjeta"><div className="t">Clientes a visitar</div><div className="v" data-testid="cobranza-cantidad">{filas.length}</div></div>
             <div className="tarjeta rojo"><div className="t">Mora incluida</div><div className="v">{soles(totalMora)}</div></div>
             <div className="tarjeta verde"><div className="t">Total a cobrar hoy</div><div className="v" data-testid="cobranza-total">{soles(total)}</div></div>
@@ -74,7 +63,7 @@ export default async function Cobranza({ searchParams }: { searchParams: Promise
                 <tr key={f.p.id} className={`c-${f.p.ev.color}`} data-codigo={f.p.codigo}>
                   <td>{i + 1}</td>
                   <td><Link href={`/prestamos/${f.p.id}`}><b>{f.p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>DNI {f.p.cliente.dni}</span></td>
-                  <td>{f.p.cliente.telefono ?? "—"}</td>
+                  <td><Contacto telefono={f.p.cliente.telefono} nombre={f.p.cliente.nombre} monto={f.aCobrar} codigo={f.p.codigo} /></td>
                   <td>{f.p.codigo}<span className="mini" style={{ display: "block" }}>{f.p.agencia}</span></td>
                   <td>
                     {formatoFecha(f.vencimiento)}
@@ -95,7 +84,7 @@ export default async function Cobranza({ searchParams }: { searchParams: Promise
             </tbody>
             {filas.length > 0 && (
               <tfoot>
-                <tr><th colSpan={9}>Total</th><th className="num">{soles(total)}</th><th colSpan={2}></th></tr>
+                <tr className="total-dia"><th colSpan={6}>Total a cobrar del día ({filas.length} clientes)</th><th className="num">{soles(totalVencido)}</th><th className="num">{soles(totalHoy)}</th><th className="num">{soles(totalMora)}</th><th className="num" data-testid="cobranza-total-pie">{soles(total)}</th><th colSpan={2}></th></tr>
               </tfoot>
             )}
           </table>
@@ -115,7 +104,7 @@ export default async function Cobranza({ searchParams }: { searchParams: Promise
               {proximos.map((p) => (
                 <tr key={p.id} className="c-verde">
                   <td><Link href={`/prestamos/${p.id}`}><b>{p.cliente.nombre}</b></Link></td>
-                  <td>{p.cliente.telefono ?? "—"}</td>
+                  <td><Contacto telefono={p.cliente.telefono} nombre={p.cliente.nombre} monto={p.ev.proximaCuota!.pendiente} codigo={p.codigo} /></td>
                   <td>{p.codigo} · {p.agencia}</td>
                   <td>{formatoFecha(p.ev.proximaCuota!.vencimiento)} (en {diferenciaDias(s.hoy, p.ev.proximaCuota!.vencimiento)} d)</td>
                   <td className="num">{soles(p.ev.proximaCuota!.pendiente)}</td>

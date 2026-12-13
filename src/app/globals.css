@@ -72,6 +72,52 @@ main { width: 100%; max-width: 1360px; margin: 0 auto; padding: 22px 24px 40px; 
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 .grid3 > .panel, .grid2 > .panel { margin-bottom: 0; }
+/* Los hijos de las grillas pueden encogerse: las tablas anchas hacen scroll en vez de salirse o recortarse. */
+.grid2 > *, .grid3 > * { min-width: 0; }
+.grid2 { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+/* Gráficos: 3 columnas; en pantallas medianas 2 + el tercero a todo el ancho (sin huecos). */
+.grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1250px) {
+  .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid3 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+tr.resaltada td { background: var(--azul-f) !important; font-weight: 600; }
+tr.total-dia th { background: var(--verde-f); font-size: 14px; }
+input.invalido { border-color: var(--rojo) !important; background: var(--rojo-f); }
+
+/* ---------- Login ---------- */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 20% 0%, #1e3a66 0, var(--azul) 55%); }
+.login-caja { width: min(560px, 100%); background: #fff; border-radius: 16px; padding: 28px; box-shadow: 0 20px 50px rgba(0, 0, 0, .3); }
+.login-caja h1 { margin-top: 18px; }
+.marca-login { display: flex; gap: 12px; align-items: center; }
+.marca-login .logo { width: 42px; height: 42px; border-radius: 11px; background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: #fff; display: grid; place-items: center; font-weight: 800; }
+.marca-login b { display: block; font-size: 17px; }
+.marca-login small { color: var(--suave); }
+.form-login { display: grid; gap: 12px; margin: 18px 0; }
+.form-login .campo input { width: 100%; }
+.demo-cuentas { border: 1px dashed var(--borde-2); border-radius: 10px; padding: 12px 14px; background: #f8fafd; }
+.demo-cuentas h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); margin-bottom: 8px; }
+.demo-cuentas table { width: 100%; }
+.demo-cuentas td, .demo-cuentas th { padding: 5px 6px; }
+code { font-family: ui-monospace, Consolas, monospace; background: #eef2f8; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+
+/* ---------- Menú: módulos bloqueados con la caja cerrada ---------- */
+.nav span.bloqueado { display: flex; align-items: center; gap: 10px; color: #6f7f96; padding: 9px 10px; font-weight: 600; font-size: 13.5px; cursor: not-allowed; }
+.nav span.bloqueado svg { width: 18px; height: 18px; }
+.punto-alerta { width: 8px; height: 8px; border-radius: 50%; background: #f87171; margin-left: auto; }
+
+/* ---------- Caja ---------- */
+.arqueo { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.arqueo .den { display: grid; gap: 3px; border: 1px solid var(--borde); border-radius: 8px; padding: 7px 9px; background: #fafbfd; font-size: 12px; }
+.arqueo .den span { font-weight: 600; color: var(--suave); }
+.arqueo .den input { width: 100%; }
+.tabla-mini { width: 100%; font-size: 13px; }
+hr { border: 0; border-top: 1px solid var(--borde); margin: 18px 0; }
+
+/* ---------- Contacto (llamar / WhatsApp) ---------- */
+.contacto { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.contacto .tel { font-variant-numeric: tabular-nums; margin-right: 2px; white-space: nowrap; }
+.boton.wsp { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
 .separado { margin-bottom: 16px; }
 .fila { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
 .campo { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }

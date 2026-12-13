@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { agregarPersonaPadron } from "../acciones";
 import { Errores } from "../componentes/ui";
+import CampoFecha from "../componentes/CampoFecha";
 
 export default function FormPersona() {
   const [estado, accion, enviando] = useActionState(agregarPersonaPadron, { errores: [] });
@@ -13,7 +14,8 @@ export default function FormPersona() {
         <div className="campo"><label htmlFor="p-nom">Nombres</label><input id="p-nom" name="nombres" required /></div>
         <div className="campo"><label htmlFor="p-ap">Apellido paterno</label><input id="p-ap" name="apellido_paterno" required /></div>
         <div className="campo"><label htmlFor="p-am">Apellido materno</label><input id="p-am" name="apellido_materno" required /></div>
-        <div className="campo"><label htmlFor="p-cad">Caducidad del DNI</label><input id="p-cad" name="fecha_caducidad" type="date" /><small>Vacío = no caduca</small></div>
+        <div className="campo"><label htmlFor="p-nac">Fecha de nacimiento</label><CampoFecha id="p-nac" name="fecha_nacimiento" required /></div>
+        <div className="campo"><label htmlFor="p-cad">Caducidad del DNI</label><CampoFecha id="p-cad" name="fecha_caducidad" /><small>Vacío = no caduca (mayores de 60)</small></div>
         <label className="check"><input type="checkbox" name="fallecido" /> Fallecido</label>
       </div>
       <Errores errores={estado.errores} />

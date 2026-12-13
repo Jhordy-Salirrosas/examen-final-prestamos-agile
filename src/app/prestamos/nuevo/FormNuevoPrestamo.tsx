@@ -4,8 +4,13 @@ import { useActionState, useMemo, useState, useTransition } from "react";
 import { consultarDni, crearPrestamo, type ConsultaDni } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { formatoFecha } from "@/lib/fechas";
+import CampoFecha from "../../componentes/CampoFecha";
 import {
   aCentimos,
+  edad,
+  EDAD_DNI_NO_CADUCA,
+  EDAD_MAX,
+  EDAD_MIN,
   ETIQUETA_ESTADO,
   generarCronograma,
   PLAZO_MAX,
@@ -14,7 +19,6 @@ import {
   TASA_PERIODO,
   type EstadoPrestamo,
 } from "@/lib/negocio";
-import type { Agencia } from "@/lib/repositorio";
 
 const ESTADO_CLIENTE: Record<string, string> = {
   nuevo: "Cliente nuevo",
@@ -25,12 +29,12 @@ const ESTADO_CLIENTE: Record<string, string> = {
 
 export default function FormNuevoPrestamo({
   hoy,
-  agencias,
-  agenciaUsuario,
+  agencia,
+  efectivoCaja,
 }: {
   hoy: string;
-  agencias: Agencia[];
-  agenciaUsuario: number | null;
+  agencia: string;
+  efectivoCaja: number;
 }) {
   const [estado, accion, enviando] = useActionState(crearPrestamo, { errores: [] });
   const [dniEnviado, setDniEnviado] = useState<string | null>(null);
@@ -40,11 +44,18 @@ export default function FormNuevoPrestamo({
   const [consultando, iniciar] = useTransition();
   const [monto, setMonto] = useState("");
   const [plazo, setPlazo] = useState("6");
-  const [fecha, setFecha] = useState(hoy);
+  const [fecha, setFecha] = useState<string | null>(hoy);
+  const [respaldo, setRespaldo] = useState(false);
+  const [nacimiento, setNacimiento] = useState<string | null>(null);
+  const [caducidad, setCaducidad] = useState<string | null>(null);
+  const [noCaduca, setNoCaduca] = useState(false);
 
   const consultar = () =>
     iniciar(async () => {
-      setConsulta(await consultarDni(dni));
+      setConsulta(await consultarDni(dni, respaldo));
+      setNacimiento(null);
+      setCaducidad(null);
+      setNoCaduca(false);
     });
 
   const centimos = aCentimos(monto);
@@ -56,6 +67,17 @@ export default function FormNuevoPrestamo({
 
   const persona = consulta?.persona;
   const cupo = consulta?.cliente?.cupoDisponible;
+  const enLinea = consulta?.fuente === "reniec";
+  // Validación previa (el servidor vuelve a validar): edad 18–80 y DNI vigente según el DNI físico.
+  const avisosDni: string[] = [];
+  if (persona && enLinea) {
+    if (nacimiento) {
+      const e = edad(nacimiento, hoy);
+      if (e < EDAD_MIN || e > EDAD_MAX) avisosDni.push(`Edad fuera de rango: ${e} años (se presta de ${EDAD_MIN} a ${EDAD_MAX}).`);
+      if (noCaduca && e < EDAD_DNI_NO_CADUCA) avisosDni.push("Solo el DNI de mayores de 60 años no caduca.");
+    }
+    if (!noCaduca && caducidad && caducidad < hoy) avisosDni.push(`El DNI está CADUCADO (venció el ${formatoFecha(caducidad)}).`);
+  }
 
   return (
     <form action={accion} onSubmit={() => setDniEnviado(dni)}>
@@ -92,6 +114,13 @@ export default function FormNuevoPrestamo({
               {consultando ? "Consultando…" : "Consultar RENIEC"}
             </button>
           </div>
+          <label className="check" style={{ marginTop: 6, fontSize: 12.5 }}>
+            <input type="checkbox" checked={respaldo} onChange={(e) => { setRespaldo(e.target.checked); setConsulta(null); }} />
+            <span className="muted">Simular falla de la API RENIEC (usar el padrón local de respaldo, para la demostración)</span>
+          </label>
+          {consulta?.aviso && (
+            <div className="alerta warn" data-testid="aviso-respaldo"><b>Padrón local de respaldo.</b> {consulta.aviso}</div>
+          )}
           {tipo !== "DNI" && (
             <div className="alerta error" role="alert" data-testid="rechazo-documento">
               <b>{tipo === "CE" ? "Carné de extranjería" : "Pasaporte"} rechazado.</b> El negocio solo presta a <b>nacionales
@@ -104,13 +133,35 @@ export default function FormNuevoPrestamo({
           {persona && (
             <>
               <div className="campo" style={{ marginTop: 12 }}>
-                <label>Nombre completo según RENIEC (no editable)</label>
+                <label>
+                  Nombre completo según {enLinea ? "RENIEC en línea" : "padrón local (respaldo)"} (no editable){" "}
+                  <span className={`etiqueta ${enLinea ? "e-vigente" : "e-amarillo"}`} data-testid="fuente-identidad">
+                    {enLinea ? "RENIEC · Decolecta" : "Respaldo local"}
+                  </span>
+                </label>
                 <div className="nombre-dni" data-testid="nombre-reniec">{persona.nombreCompleto}</div>
                 <small>
-                  El nombre se copia exacto del padrón (tildes, Ñ y espacios) para que sea válido en un proceso extrajudicial.
-                  Caducidad del DNI: {persona.caducidad ? formatoFecha(persona.caducidad) : "no caduca"}.
+                  El nombre se copia exacto de la fuente (tildes, Ñ y espacios) para que sea válido en un proceso extrajudicial.
+                  {!enLinea && <> Nacimiento: {persona.nacimiento ? formatoFecha(persona.nacimiento) : "—"} · Caducidad del DNI: {persona.caducidad ? formatoFecha(persona.caducidad) : "no caduca"}.</>}
                 </small>
               </div>
+              {enLinea && (
+                <div className="fila" style={{ marginTop: 6 }}>
+                  <div className="campo">
+                    <label htmlFor="fecha_nacimiento">Fecha de nacimiento (del DNI físico)</label>
+                    <CampoFecha id="fecha_nacimiento" name="fecha_nacimiento" required onCambio={setNacimiento} />
+                    <small>Se presta de {EDAD_MIN} a {EDAD_MAX} años</small>
+                  </div>
+                  <div className="campo">
+                    <label htmlFor="fecha_caducidad">Fecha de caducidad del DNI</label>
+                    <CampoFecha id="fecha_caducidad" name="fecha_caducidad" required={!noCaduca} disabled={noCaduca} onCambio={setCaducidad} />
+                    <label className="check" style={{ fontSize: 12.5 }}>
+                      <input type="checkbox" name="no_caduca" checked={noCaduca} onChange={(e) => setNoCaduca(e.target.checked)} /> No caduca (mayor de 60)
+                    </label>
+                  </div>
+                </div>
+              )}
+              {avisosDni.length > 0 && <Errores errores={avisosDni} />}
               {consulta.cliente && (
                 <div className="alerta info">
                   Situación del cliente: <b>{ESTADO_CLIENTE[consulta.cliente.estado]}</b> · Capital vigente:{" "}
@@ -162,18 +213,13 @@ export default function FormNuevoPrestamo({
             </div>
             <div className="campo">
               <label htmlFor="fecha">Fecha del préstamo</label>
-              <input id="fecha" name="fecha" type="date" max={hoy} required value={fecha} onChange={(e) => setFecha(e.target.value)} />
+              <CampoFecha id="fecha" name="fecha" valor={hoy} required onCambio={setFecha} />
+              <small>dd/mm/aaaa · no posterior a hoy</small>
             </div>
             <div className="campo">
-              <label htmlFor="agencia">Agencia</label>
-              {agenciaUsuario ? (
-                <input readOnly value={agencias.find((a) => a.id === agenciaUsuario)?.nombre} />
-              ) : (
-                <select id="agencia" name="agencia" required defaultValue="">
-                  <option value="" disabled>Seleccione…</option>
-                  {agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-                </select>
-              )}
+              <label htmlFor="agencia">Agencia (desembolso)</label>
+              <input id="agencia" readOnly value={agencia} />
+              <small>Efectivo en caja: {soles(efectivoCaja)}</small>
             </div>
           </div>
           <p className="muted">
@@ -186,7 +232,7 @@ export default function FormNuevoPrestamo({
             </div>
           )}
           {dniEnviado === dni && <Errores errores={estado.errores} />}
-          <button type="submit" disabled={enviando || tipo !== "DNI" || !persona}>
+          <button type="submit" disabled={enviando || tipo !== "DNI" || !persona || avisosDni.length > 0}>
             {enviando ? "Registrando…" : "Registrar préstamo y generar cronograma"}
           </button>
         </div>

@@ -13,10 +13,12 @@ export default function FormPago(props: {
   pagos: PagoHistorico[];
   hoy: string;
   agencias: Agencia[];
-  agenciaUsuario: number | null;
+  /** Agencias cuya caja tiene abierta el usuario: solo en ellas puede cobrar. */
+  cajasAbiertas: number[];
   agenciaPrestamo: string;
 }) {
-  const { prestamoId, plan, pagos, hoy, agencias, agenciaUsuario, agenciaPrestamo } = props;
+  const { prestamoId, plan, pagos, hoy, agencias, cajasAbiertas, agenciaPrestamo } = props;
+  const [agenciaCobra, setAgenciaCobra] = useState(String(cajasAbiertas[0] ?? ""));
   const [estado, accion, enviando] = useActionState(pagar, { errores: [] });
   const [monto, setMonto] = useState("");
   const [medio, setMedio] = useState("efectivo");
@@ -83,15 +85,16 @@ export default function FormPago(props: {
         )}
         <div className="campo">
           <label htmlFor="agencia-pago">Agencia que cobra</label>
-          {agenciaUsuario ? (
-            <input readOnly value={agencias.find((a) => a.id === agenciaUsuario)?.nombre} />
-          ) : (
-            <select id="agencia-pago" name="agencia" required defaultValue="">
-              <option value="" disabled>Seleccione…</option>
-              {agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-            </select>
-          )}
-          <small>Préstamo de {agenciaPrestamo}: se puede pagar en cualquier agencia.</small>
+          <select id="agencia-pago" name="agencia" required value={agenciaCobra} onChange={(e) => setAgenciaCobra(e.target.value)}>
+            {agencias.map((a) => (
+              <option key={a.id} value={a.id} disabled={!cajasAbiertas.includes(a.id)}>
+                {a.nombre}{cajasAbiertas.includes(a.id) ? " · caja abierta" : " · sin caja abierta"}
+              </option>
+            ))}
+          </select>
+          <small>
+            Préstamo de {agenciaPrestamo}: se puede pagar en cualquier agencia. El cobro entra a la caja abierta de la agencia que cobra.
+          </small>
         </div>
       </div>
       <Errores errores={errores} />

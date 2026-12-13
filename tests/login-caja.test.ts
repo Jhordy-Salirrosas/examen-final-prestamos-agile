@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { arqueoCaja, edad, evaluarPrestamo, generarCronograma, verificarIdentidad } from "@/lib/negocio";
+import { crearToken, firmarDatos, hashClave, leerDatos, leerToken, verificarClave } from "@/lib/auth";
+import { leerFecha, formatoFecha, sumarDias } from "@/lib/fechas";
+import { remesaApertura } from "@/lib/caja";
+
+process.env.SESSION_SECRET = "secreto-de-prueba-para-vitest-123";
+const S = (soles: number) => Math.round(soles * 100);
+
+describe("login: claves y sesión firmada", () => {
+  it("la clave se guarda con hash scrypt y se verifica", () => {
+    const h = hashClave("trujillo2026");
+    expect(h).not.toContain("trujillo2026");
+    expect(verificarClave("trujillo2026", h)).toBe(true);
+    expect(verificarClave("otra", h)).toBe(false);
+    expect(verificarClave("x", null)).toBe(false);
+  });
+  it("el token de sesión no se puede alterar y expira", () => {
+    const t = crearToken(2);
+    expect(leerToken(t)).toBe(2);
+    expect(leerToken(t.replace(/^2\./, "6."))).toBeNull(); // cambiar de asesor a gerente invalida la firma
+    expect(leerToken(t, Date.now() + 13 * 3600 * 1000)).toBeNull(); // 12 h de duración
+    expect(leerToken(undefined)).toBeNull();
+  });
+  it("datos firmados (identidad RENIEC) no se pueden falsificar", () => {
+    const t = firmarDatos({ dni: "12345678" }, 60);
+    expect(leerDatos<{ dni: string }>(t)?.dni).toBe("12345678");
+    const [c, f] = t.split(".");
+    const falso = Buffer.from(JSON.stringify({ d: { dni: "99999999" }, e: 9e9 })).toString("base64url");
+    expect(leerDatos(`${falso}.${f}`)).toBeNull();
+    expect(leerDatos(`${c}.x${f}`)).toBeNull();
+  });
+});
+
+describe("identidad: edad 18–80, DNI vigente y fallecido", () => {
+  const hoy = "2026-12-13";
+  const p = { dni: "12345678", nombres: "ANA", apellido_paterno: "PÉREZ", apellido_materno: "RÍOS", nacionalidad: "PERUANA", fecha_caducidad: "2030-01-01", fallecido: false };
+  it("calcula la edad cumplida", () => {
+    expect(edad("2008-12-13", hoy)).toBe(18);
+    expect(edad("2008-12-14", hoy)).toBe(17);
+    expect(edad("1946-12-13", hoy)).toBe(80);
+  });
+  it("rechaza menores de 18 y mayores de 80", () => {
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "2008-12-13" }, hoy)).toEqual([]);
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "2008-12-14" }, hoy)[0]).toMatch(/Edad fuera de rango: 17/);
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "1946-12-13", fecha_caducidad: null }, hoy)).toEqual([]);
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "1945-12-13", fecha_caducidad: null }, hoy)[0]).toMatch(/81 años/);
+  });
+  it("DNI sin caducidad solo para mayores de 60; caducado y fallecido se rechazan", () => {
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "1990-01-01", fecha_caducidad: null }, hoy)).toHaveLength(1);
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "1990-01-01", fecha_caducidad: "2026-12-12" }, hoy)[0]).toMatch(/CADUCADO/);
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "1990-01-01", fallecido: true }, hoy).join()).toMatch(/FALLECID/i);
+  });
+});
+
+describe("tope de mora", () => {
+  it("la mora acumulada nunca supera el capital pendiente", () => {
+    const plan = generarCronograma(S(1000), 1, "2025-01-01");
+    for (const dias of [100, 200, 400]) {
+      const ev = evaluarPrestamo(plan, [], sumarDias(plan[0].vencimiento, dias));
+      expect(ev.moraPendiente).toBeLessThanOrEqual(ev.capitalPendiente);
+    }
+    const lejos = evaluarPrestamo(plan, [], sumarDias(plan[0].vencimiento, 300));
+    expect(lejos.moraPendiente).toBe(lejos.capitalPendiente);
+    expect(lejos.moraTopada).toBe(true);
+    const cerca = evaluarPrestamo(plan, [], sumarDias(plan[0].vencimiento, 10));
+    expect(cerca.moraTopada).toBe(false);
+    expect(cerca.moraPendiente).toBeLessThan(cerca.capitalPendiente);
+  });
+});
+
+describe("caja: arqueo esperado vs declarado", () => {
+  it("efectivo esperado = inicial + remesas + cobros en efectivo − envíos − desembolsos", () => {
+    const a = arqueoCaja([
+      { tipo: "apertura", monto: S(5000), medio: "efectivo" },
+      { tipo: "remesa_ingreso", monto: S(2000), medio: "efectivo" },
+      { tipo: "cobro", monto: S(300.5), medio: "efectivo" },
+      { tipo: "cobro", monto: S(150), medio: "yape" },
+      { tipo: "desembolso", monto: S(3000), medio: "efectivo" },
+      { tipo: "remesa_salida", monto: S(1000), medio: "efectivo" },
+    ]);
+    expect(a.esperado).toBe(S(3300.5));
+    expect(a.cobrosDigitales).toBe(S(150));
+  });
+  it("código de remesa de apertura por agencia y fecha", () => {
+    expect(remesaApertura(2, "B002", "2026-12-13")).toEqual({ codigo: "REM-B002-131226", monto: S(8000) });
+  });
+});
+
+describe("fechas en formato dd/mm/aaaa", () => {
+  it("lee dd/mm/aaaa y rechaza fechas inválidas", () => {
+    expect(leerFecha("05/03/2027")).toBe("2027-03-05");
+    expect(leerFecha("5/3/2027")).toBe("2027-03-05");
+    expect(leerFecha("2027-03-05")).toBe("2027-03-05");
+    expect(leerFecha("31/02/2027")).toBeNull();
+    expect(leerFecha("03/05")).toBeNull();
+    expect(formatoFecha("2027-03-05")).toBe("05/03/2027");
+  });
+});

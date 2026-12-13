@@ -161,7 +161,7 @@ describe("otorgamiento: identidad, tope de S/ 10 000 y morosidad", () => {
   const hoy = "2026-12-13";
   const persona = {
     dni: "12345678", nombres: "JOSÉ", apellido_paterno: "PÉREZ", apellido_materno: "GARCÍA",
-    nacionalidad: "PERUANA", fecha_caducidad: "2030-01-01", fallecido: false,
+    nacionalidad: "PERUANA", fecha_caducidad: "2030-01-01", fecha_nacimiento: "1985-06-15", fallecido: false,
   };
   it("DNI vigente, nacional y no fallecido", () => {
     expect(verificarIdentidad(persona, hoy)).toEqual([]);

@@ -18,6 +18,8 @@ import {
   type PersonaReniec,
   type ResumenCliente,
 } from "./negocio";
+import { arqueoCaja } from "./negocio";
+import { exigirCajaAbierta, insertarMovimiento, movimientosCaja } from "./caja";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Q = postgres.Sql<any>;
@@ -29,7 +31,7 @@ export class ErrorNegocio extends Error {
 }
 
 export interface Agencia { id: number; nombre: string; serie: string }
-export interface Usuario { id: number; nombre: string; rol: "asesor" | "gerente"; agencia_id: number | null; agencia: string | null }
+export interface Usuario { id: number; nombre: string; rol: "asesor" | "gerente"; agencia_id: number | null; agencia: string | null; usuario: string | null }
 
 export interface PagoFila {
   id: number;
@@ -68,7 +70,7 @@ export async function listarAgencias(q: Q): Promise<Agencia[]> {
 
 export async function listarUsuarios(q: Q): Promise<Usuario[]> {
   return q<Usuario[]>`
-    select u.id, u.nombre, u.rol, u.agencia_id, a.nombre as agencia
+    select u.id, u.nombre, u.rol, u.agencia_id, a.nombre as agencia, u.usuario
     from usuarios u left join agencias a on a.id = u.agencia_id order by u.id`;
 }
 
@@ -161,7 +163,7 @@ export async function cargarPrestamos(q: Q, hoy: Fecha, f: FiltroCarga = {}): Pr
 
 export async function buscarPersona(q: Q, dni: string): Promise<PersonaReniec | null> {
   const [p] = await q<PersonaReniec[]>`
-    select dni, nombres, apellido_paterno, apellido_materno, nacionalidad, fecha_caducidad, fallecido
+    select dni, nombres, apellido_paterno, apellido_materno, nacionalidad, fecha_caducidad, fecha_nacimiento, fallecido, fuente
     from padron_reniec where dni = ${dni}`;
   return p ?? null;
 }
@@ -180,16 +182,32 @@ export interface DatosNuevoPrestamo {
   direccion?: string;
   usuarioId: number;
   agenciaId: number;
+  cajaId: number;
+  /** Identidad verificada (RENIEC vía API o padrón local de respaldo) con las fechas del DNI físico. */
+  persona: PersonaReniec & { fuente: "reniec" | "local" };
 }
 
 /** Otorga un préstamo validando identidad, morosidad y el tope de S/ 10 000 (transacción). */
 export async function otorgarPrestamo(sql: Q, d: DatosNuevoPrestamo, hoy: Fecha): Promise<number> {
   return (await sql.begin(async (tx) => {
     const q = tx as unknown as Q;
-    const persona = await buscarPersona(q, d.dni);
-    const errId = verificarIdentidad(persona, hoy);
+    await exigirCajaAbierta(q, d.cajaId, d.agenciaId, hoy);
+    const p = d.persona;
+    if (p.dni !== d.dni) throw new ErrorNegocio(["El DNI no coincide con la consulta RENIEC."]);
+    const errId = verificarIdentidad(p, hoy);
     if (errId.length) throw new ErrorNegocio(errId);
-    const p = persona!;
+    const [previo] = await q`select nombres, apellido_paterno, apellido_materno from clientes where dni = ${d.dni}`;
+    if (previo && nombreCompleto(previo as unknown as PersonaReniec) !== nombreCompleto(p))
+      throw new ErrorNegocio([`El nombre según RENIEC (${nombreCompleto(p)}) no coincide con el del cliente registrado (${nombreCompleto(previo as unknown as PersonaReniec)}). Verifique la identidad antes de prestar.`]);
+    // Réplica local de la identidad verificada (necesaria para el cliente y como respaldo).
+    await q`
+      insert into padron_reniec (dni, nombres, apellido_paterno, apellido_materno, fecha_nacimiento, fecha_caducidad, fallecido, fuente, consultado_en)
+      values (${p.dni}, ${p.nombres}, ${p.apellido_paterno}, ${p.apellido_materno}, ${p.fecha_nacimiento ?? null}, ${p.fecha_caducidad},
+              false, ${p.fuente}, ${p.fuente === "reniec" ? new Date() : null})
+      on conflict (dni) do update set
+        nombres = excluded.nombres, apellido_paterno = excluded.apellido_paterno, apellido_materno = excluded.apellido_materno,
+        fecha_nacimiento = excluded.fecha_nacimiento, fecha_caducidad = excluded.fecha_caducidad,
+        fuente = excluded.fuente, consultado_en = coalesce(excluded.consultado_en, padron_reniec.consultado_en)`;
     // El nombre se copia del padrón: nunca se digita (evita errores de tildes o letras).
     const [cli] = await q`
       insert into clientes (dni, nombres, apellido_paterno, apellido_materno, telefono, direccion)
@@ -219,6 +237,11 @@ export async function otorgarPrestamo(sql: Q, d: DatosNuevoPrestamo, hoy: Fecha)
       saldo: c.saldo / 100,
     }));
     await q`insert into cuotas ${q(filas)}`;
+    // Desembolso en efectivo desde la caja de la agencia.
+    const efectivo = arqueoCaja(await movimientosCaja(q, [d.cajaId])).esperado;
+    if (d.monto > efectivo)
+      throw new ErrorNegocio([`Efectivo insuficiente en caja (${soles(efectivo)}) para desembolsar ${soles(d.monto)}: registre una remesa de bóveda en el módulo Caja.`]);
+    await insertarMovimiento(q, { cajaId: d.cajaId, tipo: "desembolso", monto: d.monto, referencia: codigoPrestamo(Number(pr.id)), prestamoId: Number(pr.id) });
     return Number(pr.id);
   })) as number;
 }
@@ -230,6 +253,7 @@ export interface DatosPago {
   nroOperacion?: string;
   usuarioId: number;
   agenciaId: number;
+  cajaId: number;
 }
 
 /** Calcula cómo se aplica un pago con fecha `hoy` y el detalle que se guarda para el comprobante. */
@@ -260,6 +284,7 @@ export function calcularPago(plan: CuotaPlan[], historico: { id: number; fecha: 
 export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<number> {
   return (await sql.begin(async (tx) => {
     const q = tx as unknown as Q;
+    await exigirCajaAbierta(q, d.cajaId, d.agenciaId, hoy);
     const [bloqueo] = await q`select id from prestamos where id = ${d.prestamoId} for update`;
     if (!bloqueo) throw new ErrorNegocio(["El préstamo no existe."]);
     if (d.medio !== "efectivo" && !d.nroOperacion?.trim())
@@ -280,6 +305,7 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
       values (${d.prestamoId}, ${d.agenciaId}, ${d.usuarioId}, ${hoy}, ${d.medio}, ${d.medio === "efectivo" ? null : d.nroOperacion!.trim()},
               ${d.monto / 100}, ${ap.mora / 100}, ${(d.monto - ap.mora) / 100}, ${comprobante}, ${q.json(detalle)})
       returning id`;
+    await insertarMovimiento(q, { cajaId: d.cajaId, tipo: "cobro", monto: d.monto, medio: d.medio, referencia: comprobante, prestamoId: d.prestamoId, pagoId: Number(pg.id) });
     return Number(pg.id);
   })) as number;
 }
@@ -351,9 +377,9 @@ export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante 
 }
 
 export async function listarPadron(q: Q) {
-  return q<(PersonaReniec & { fecha_nacimiento: Fecha | null; tiene_prestamos: boolean })[]>`
+  return q<(PersonaReniec & { fecha_nacimiento: Fecha | null; fuente: "local" | "reniec"; tiene_prestamos: boolean })[]>`
     select r.dni, r.nombres, r.apellido_paterno, r.apellido_materno, r.nacionalidad, r.fecha_caducidad,
-           r.fallecido, r.fecha_nacimiento, exists(select 1 from clientes c where c.dni = r.dni) as tiene_prestamos
+           r.fallecido, r.fecha_nacimiento, r.fuente, exists(select 1 from clientes c where c.dni = r.dni) as tiene_prestamos
     from padron_reniec r order by r.apellido_paterno, r.apellido_materno, r.nombres`;
 }
 
