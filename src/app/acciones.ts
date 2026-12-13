@@ -146,7 +146,7 @@ export async function consultarDni(dni: string, forzarRespaldo = false): Promise
     }
   }
   if (resumen.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo.");
-  if (resumen.estado === "extrajudicial") errores.push("El cliente está en EXTRAJUDICIAL: no puede recibir otro préstamo.");
+  if (resumen.estado === "extrajudicial") errores.push("El cliente está en Extrajudicial: no puede recibir otro préstamo.");
   if (resumen.cupoDisponible <= 0) errores.push("El cliente ya tiene S/ 10 000 de capital vigente: no tiene cupo.");
   const c = await cookies();
   if (discrepancia || errores.length > 0) {

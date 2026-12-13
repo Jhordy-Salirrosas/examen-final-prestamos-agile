@@ -122,7 +122,7 @@ export default async function DetallePrestamo({
         </div>
         {ev.estado === "moroso" && ev.diasParaExtrajudicial !== null && (
           <div className={`alerta ${ev.diasParaExtrajudicial <= 30 ? "error" : "info"}`} data-testid="aviso-extrajudicial">
-            {ev.diasParaExtrajudicial === 0 ? "Hoy" : <>Faltan <b>{ev.diasParaExtrajudicial} día(s)</b></>} para que pase a <b>EXTRAJUDICIAL</b>{" "}
+            {ev.diasParaExtrajudicial === 0 ? "Hoy" : <>Faltan <b>{ev.diasParaExtrajudicial} día(s)</b></>} para que pase a <b>Extrajudicial</b>{" "}
             (el {formatoFecha(sumarDias(s.hoy, ev.diasParaExtrajudicial))}): un año moroso sin ningún abono. Cualquier abono reinicia el conteo.
           </div>
         )}
@@ -134,7 +134,7 @@ export default async function DetallePrestamo({
         )}
         {ev.estado === "extrajudicial" && (
           <div className="alerta error">
-            Préstamo en <b>EXTRAJUDICIAL</b> desde el {formatoFecha(ev.extrajudicialDesde!)}: un año de morosidad sin ningún abono.
+            Préstamo en <b>Extrajudicial</b> desde el {formatoFecha(ev.extrajudicialDesde!)}: un año de morosidad sin ningún abono.
             La cobranza la realiza la firma de abogados; el cliente no puede recibir nuevos préstamos.
           </div>
         )}

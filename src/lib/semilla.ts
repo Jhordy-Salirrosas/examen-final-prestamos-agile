@@ -134,7 +134,7 @@ const usuarioDe = (agencia: number) => agencia; // usuarios 1..5 = asesores de c
 function denominar(centimos: number): Record<string, number> {
   const r: Record<string, number> = {};
   let resto = centimos;
-  for (const v of [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 1]) {
+  for (const v of [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10]) {
     const n = Math.floor(resto / v);
     if (n) r[(v / 100).toFixed(2)] = n;
     resto -= n * v;

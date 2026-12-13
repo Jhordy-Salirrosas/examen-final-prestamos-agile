@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { db } from "./db";
 import { esFechaValida, hoyLima, type Fecha } from "./fechas";
 import { listarUsuarios, type Usuario } from "./repositorio";
-import { cajaDelDia, cajaPendiente, type Caja } from "./caja";
+import { asegurarCajaSimulada, cajaDelDia, cajaPendiente, type Caja } from "./caja";
 import { COOKIE_SESION, leerToken } from "./auth";
 
 export const COOKIE_FECHA = "fecha_simulada";
@@ -36,7 +36,12 @@ export async function leerSesion(): Promise<Sesion | null> {
   let caja: Caja | null = null;
   let pendiente: Caja | null = null;
   if (usuario.agencia_id) {
-    [caja, pendiente] = await Promise.all([cajaDelDia(sql, usuario.agencia_id, hoy), cajaPendiente(sql, usuario.agencia_id, hoy)]);
+    if (simulada) {
+      // En modo fecha simulada se autoabre la caja del día simulado para operar sin bloqueos.
+      caja = await asegurarCajaSimulada(sql, { agenciaId: usuario.agencia_id, usuarioId: usuario.id, fecha: hoy });
+    } else {
+      [caja, pendiente] = await Promise.all([cajaDelDia(sql, usuario.agencia_id, hoy), cajaPendiente(sql, usuario.agencia_id, hoy)]);
+    }
   }
   return { usuario, hoy, hoyReal, simulada, caja, cajaPendiente: pendiente, cajaAbierta: caja?.estado === "abierta" };
 }

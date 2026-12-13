@@ -163,7 +163,7 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
 
       <div>
         <div className="panel">
-          <h2>Clientes en extrajudicial (para la firma de abogados){nombreFiltro && ` · ${nombreFiltro}`}</h2>
+          <h2>Clientes en Extrajudicial (para la firma de abogados){nombreFiltro && ` · ${nombreFiltro}`}</h2>
           <div className="tabla-marco"><div className="tabla-scroll">
             <table>
               <thead><tr><th className="col-cliente">Cliente</th><th>DNI</th><th>Agencia</th><th>Extrajudicial desde</th><th className="num">Deuda total</th></tr></thead>

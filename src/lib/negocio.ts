@@ -357,7 +357,7 @@ export function validarSolicitud(s: SolicitudPrestamo, cliente: ResumenCliente, 
     errores.push("El plazo debe ser de 1 a 60 meses (mínimo un mes, máximo cinco años).");
   if (s.fecha > hoy) errores.push("La fecha del préstamo no puede ser posterior a la fecha actual.");
   if (cliente.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo hasta ponerse al día.");
-  if (cliente.estado === "extrajudicial") errores.push("El cliente está en EXTRAJUDICIAL: no puede recibir otro préstamo.");
+  if (cliente.estado === "extrajudicial") errores.push("El cliente está en Extrajudicial: no puede recibir otro préstamo.");
   if (s.monto <= TOPE_CAPITAL && cliente.capitalVigente + s.monto > TOPE_CAPITAL)
     errores.push(
       `Supera el tope de S/ 10 000 de capital por cliente: ya tiene ${soles(cliente.capitalVigente)} vigentes; ` +
@@ -366,12 +366,14 @@ export function validarSolicitud(s: SolicitudPrestamo, cliente: ResumenCliente, 
   return errores;
 }
 
-export function validarPago(ev: Evaluacion, monto: Centimos): string[] {
+export function validarPago(ev: Evaluacion, monto: Centimos, medio?: MedioPago): string[] {
   const errores: string[] = [];
   if (ev.estado === "pagado") errores.push("El préstamo ya está cancelado.");
   if (ev.estado === "extrajudicial")
-    errores.push("El préstamo está en EXTRAJUDICIAL: la cobranza la realiza la firma de abogados, no la agencia.");
-  if (!Number.isInteger(monto) || monto <= 0) errores.push("Ingrese un monto mayor a cero.");
+    errores.push("El préstamo está en Extrajudicial: la cobranza la realiza la firma de abogados, no la agencia.");
+  if (!Number.isInteger(monto) || monto <= 0) errores.push("Ingrese monto mayor a cero.");
+  if (Number.isInteger(monto) && monto > 0 && medio === "efectivo" && monto % 10 !== 0)
+    errores.push("En efectivo el monto debe ser múltiplo de S/ 0.10. Use Yape o transferencia para pagar con céntimos exactos.");
   if (monto > ev.totalCancelar)
     errores.push(`El monto excede la deuda total del préstamo (${soles(ev.totalCancelar)}). No hay pagos en exceso.`);
   if (ev.ultimoPago && ev.ultimoPago > ev.hoy)
@@ -399,6 +401,24 @@ export const ETIQUETA_ESTADO: Record<EstadoPrestamo, string> = {
 };
 
 // ---------- Caja (arqueo) ----------
+
+/** Denominaciones válidas del arqueo en efectivo (soles, múltiplos de S/ 0.10; sin céntimos de 0.01). */
+export const DENOMINACIONES_EFECTIVO = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1];
+
+/** Reparte un monto en céntimos usando las denominaciones de caja (de mayor a menor) para cuadrar en un clic. */
+export function desglosarDenominaciones(centimos: Centimos, denominaciones: readonly number[] = DENOMINACIONES_EFECTIVO): Record<string, number> {
+  const r: Record<string, number> = {};
+  let resto = Math.max(0, Math.round(centimos));
+  for (const v of denominaciones) {
+    const valor = Math.round(v * 100);
+    const n = Math.floor(resto / valor);
+    if (n > 0) {
+      r[String(v)] = n;
+      resto -= n * valor;
+    }
+  }
+  return r;
+}
 
 export type TipoMovimiento = "apertura" | "remesa_ingreso" | "remesa_salida" | "desembolso" | "cobro";
 export interface MovimientoCaja { tipo: TipoMovimiento; monto: Centimos; medio: MedioPago }

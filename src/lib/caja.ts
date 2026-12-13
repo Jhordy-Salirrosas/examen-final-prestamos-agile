@@ -1,6 +1,6 @@
 // Caja de agencia (estilo Hermes): apertura con remesa de bóveda, movimientos del día y cierre con arqueo.
 import type { Fecha } from "./fechas";
-import { aCentimos, arqueoCaja, soles, type Arqueo, type Centimos, type MedioPago, type MovimientoCaja, type TipoMovimiento } from "./negocio";
+import { aCentimos, arqueoCaja, DENOMINACIONES_EFECTIVO, desglosarDenominaciones, soles, type Arqueo, type Centimos, type MedioPago, type MovimientoCaja, type TipoMovimiento } from "./negocio";
 import { ErrorNegocio, type Q } from "./repositorio";
 
 export interface Caja {
@@ -39,8 +39,9 @@ export const ETIQUETA_MOVIMIENTO: Record<TipoMovimiento, string> = {
   cobro: "Cobro de cuota",
 };
 
-/** Denominaciones del arqueo (soles). */
-export const DENOMINACIONES = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.01]; // 0.01 = céntimos sueltos
+/** Denominaciones del arqueo en efectivo (soles, múltiplos de S/ 0.10; sin céntimos de 0.01). */
+export const DENOMINACIONES = DENOMINACIONES_EFECTIVO;
+export { desglosarDenominaciones };
 
 const MONTO_REMESA: Record<number, number> = { 1: 5000, 2: 8000, 3: 5000, 4: 5000, 5: 5000 };
 
@@ -174,6 +175,32 @@ export async function abrirCaja(sql: Q, d: DatosApertura): Promise<number> {
     await insertarMovimiento(q, { cajaId: Number(c.id), tipo: "apertura", monto: d.saldoInicial, referencia: codigo });
     return Number(c.id);
   })) as number;
+}
+
+/**
+ * En modo de fecha simulada, abre automáticamente la caja del día simulado si aún no existe,
+ * permitiendo operar Cartera, Consulta, Nuevo préstamo y Cobranza sin bloqueo por días previos.
+ */
+export async function asegurarCajaSimulada(
+  sql: Q,
+  d: { agenciaId: number; usuarioId: number; fecha: Fecha },
+): Promise<Caja | null> {
+  const existente = await cajaDelDia(sql, d.agenciaId, d.fecha);
+  if (existente) return existente;
+  return (await sql.begin(async (tx) => {
+    const q = tx as unknown as Q;
+    await q`select id from agencias where id = ${d.agenciaId} for update`;
+    const ya = await cajaDelDia(q, d.agenciaId, d.fecha);
+    if (ya) return ya;
+    const [ag] = await q`select serie from agencias where id = ${d.agenciaId}`;
+    if (!ag) return null;
+    const rem = remesaApertura(d.agenciaId, ag.serie, d.fecha);
+    const [c] = await q`
+      insert into cajas (agencia_id, usuario_id, fecha, codigo_remesa, saldo_inicial)
+      values (${d.agenciaId}, ${d.usuarioId}, ${d.fecha}, ${rem.codigo}, ${rem.monto / 100}) returning id`;
+    await insertarMovimiento(q, { cajaId: Number(c.id), tipo: "apertura", monto: rem.monto, referencia: rem.codigo });
+    return obtenerCaja(q, Number(c.id));
+  })) as Caja | null;
 }
 
 export async function registrarRemesa(

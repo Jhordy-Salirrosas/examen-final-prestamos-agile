@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { arqueoCaja, edad, evaluarPrestamo, generarCronograma, verificarIdentidad } from "@/lib/negocio";
+import { arqueoCaja, desglosarDenominaciones, edad, evaluarPrestamo, generarCronograma, validarPago, verificarIdentidad } from "@/lib/negocio";
 import { crearToken, firmarDatos, hashClave, leerDatos, leerToken, verificarClave } from "@/lib/auth";
 import { leerFecha, formatoFecha, sumarDias } from "@/lib/fechas";
-import { precintoHermes, remesaApertura, separarCierres } from "@/lib/caja";
+import { DENOMINACIONES, precintoHermes, remesaApertura, separarCierres } from "@/lib/caja";
 import { detectarDiscrepanciaPadron } from "@/lib/reniec";
 
 process.env.SESSION_SECRET = "secreto-de-prueba-para-vitest-123";
@@ -110,6 +110,27 @@ describe("caja: arqueo esperado vs declarado, Hermes y separación de cierres", 
     ]);
     expect(cerradas.map((c) => c.id)).toEqual([2, 3]);
     expect(abiertas.map((c) => c.id)).toEqual([1]);
+  });
+  it("arqueo automático cuadra S/ 7,680 en un clic y excluye céntimos de 0.01", () => {
+    expect(DENOMINACIONES).not.toContain(0.01);
+    const desglose = desglosarDenominaciones(S(7680), DENOMINACIONES);
+    expect(desglose).toEqual({ "200": 38, "50": 1, "20": 1, "10": 1 });
+    const total = Object.entries(desglose).reduce((t, [v, n]) => t + Math.round(Number(v) * 100) * n, 0);
+    expect(total).toBe(S(7680));
+  });
+});
+
+describe("precisión de pago y validación de monto vacío", () => {
+  const plan = generarCronograma(S(1000), 3, "2026-12-01");
+  const ev = evaluarPrestamo(plan, [], "2026-12-10");
+  it("muestra 'Ingrese monto mayor a cero.' cuando el monto está vacío o es 0", () => {
+    expect(validarPago(ev, 0, "efectivo")).toContain("Ingrese monto mayor a cero.");
+  });
+  it("exige múltiplos de S/ 0.10 en efectivo y permite 2 decimales en Yape y transferencia", () => {
+    expect(validarPago(ev, S(100.05), "efectivo")[0]).toMatch(/múltiplo de S\/ 0\.10/);
+    expect(validarPago(ev, S(100.1), "efectivo")).toEqual([]);
+    expect(validarPago(ev, S(100.05), "yape")).toEqual([]);
+    expect(validarPago(ev, S(100.05), "transferencia")).toEqual([]);
   });
 });
 

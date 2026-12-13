@@ -4,7 +4,7 @@ import { useActionState, useMemo, useState } from "react";
 import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { formatoFecha } from "@/lib/fechas";
-import { aCentimos, evaluarPrestamo, soles, validarPago, type CuotaPlan, type PagoHistorico } from "@/lib/negocio";
+import { aCentimos, evaluarPrestamo, soles, validarPago, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
 import type { Agencia } from "@/lib/repositorio";
 
 export default function FormPago(props: {
@@ -21,21 +21,22 @@ export default function FormPago(props: {
   const [agenciaCobra, setAgenciaCobra] = useState(String(cajasAbiertas[0] ?? ""));
   const [estado, accion, enviando] = useActionState(pagar, { errores: [] });
   const [monto, setMonto] = useState("");
-  const [medio, setMedio] = useState("efectivo");
+  const [medio, setMedio] = useState<MedioPago>("efectivo");
   const [montoEnviado, setMontoEnviado] = useState<string | null>(null);
   const ev = useMemo(() => evaluarPrestamo(plan, pagos, hoy), [plan, pagos, hoy]);
-  const centimos = aCentimos(monto);
-  const errores = monto ? validarPago(ev, centimos) : [];
+  const montoVacio = monto.trim() === "";
+  const centimos = montoVacio ? 0 : aCentimos(monto);
+  const errores = validarPago(ev, centimos, medio);
   const simulacion = useMemo(
-    () => (monto && errores.length === 0 ? evaluarPrestamo(plan, pagos, hoy, centimos) : null),
+    () => (!montoVacio && errores.length === 0 ? evaluarPrestamo(plan, pagos, hoy, centimos) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [monto, plan, pagos, hoy],
+    [monto, medio, plan, pagos, hoy],
   );
   const ap = simulacion?.aplicaciones.get(-1);
 
   if (ev.estado === "pagado") return <div className="alerta ok">Préstamo cancelado. No tiene deuda pendiente.</div>;
   if (ev.estado === "extrajudicial")
-    return <div className="alerta error">En extrajudicial: la agencia no recibe pagos, la cobranza es de la firma de abogados.</div>;
+    return <div className="alerta error">En Extrajudicial: la agencia no recibe pagos, la cobranza es de la firma de abogados.</div>;
 
   const pendientes = ev.cuotas.filter((c) => c.pendiente > 0);
   const atajos: [string, number][] = [];
@@ -46,6 +47,9 @@ export default function FormPago(props: {
     atajos.push(["Adelantar 2 cuotas", dos]);
   }
   atajos.push(["Cancelar todo", ev.totalCancelar]);
+
+  const maxDeuda = (ev.totalCancelar / 100).toFixed(2);
+  const esEfectivo = medio === "efectivo";
 
   return (
     <form action={accion} onSubmit={() => setMontoEnviado(monto)}>
@@ -64,7 +68,20 @@ export default function FormPago(props: {
       <div className="fila">
         <div className="campo">
           <label htmlFor="monto-pago">Monto (S/)</label>
-          <input id="monto-pago" name="monto" type="number" step="0.01" min="0.01" required value={monto} onChange={(e) => setMonto(e.target.value)} />
+          <input
+            id="monto-pago"
+            name="monto"
+            type="number"
+            step={esEfectivo ? "0.10" : "0.01"}
+            min={esEfectivo ? "0.10" : "0.01"}
+            max={maxDeuda}
+            required
+            value={monto}
+            onChange={(e) => setMonto(e.target.value)}
+          />
+          <small>
+            Máx. {soles(ev.totalCancelar)} · {esEfectivo ? "En efectivo solo múltiplos de S/ 0.10." : "Permite 2 decimales exactos (S/ 0.01)."}
+          </small>
         </div>
         <div className="campo">
           <span id="medio-etq">Medio de pago</span>
@@ -112,7 +129,7 @@ export default function FormPago(props: {
         </div>
       )}
       {montoEnviado === monto && <Errores errores={estado.errores} />}
-      <button type="submit" disabled={enviando || !monto || errores.length > 0}>
+      <button type="submit" disabled={enviando || montoVacio || errores.length > 0}>
         {enviando ? "Registrando…" : "Registrar pago y emitir comprobante"}
       </button>
     </form>

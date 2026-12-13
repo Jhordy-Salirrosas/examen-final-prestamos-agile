@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { abrirCajaAccion, cerrarCajaAccion, remesaAccion } from "../acciones";
 import { Errores } from "../componentes/ui";
-import { soles } from "@/lib/negocio";
+import { desglosarDenominaciones, soles } from "@/lib/negocio";
 
 export function FormApertura({ sugerido, responsable }: { sugerido: { codigo: string; precinto: string; monto: number }; responsable: string }) {
   const [estado, accion, enviando] = useActionState(abrirCajaAccion, { errores: [] });
@@ -78,13 +78,27 @@ export function FormCierre({ cajaId, esperado, denominaciones }: { cajaId: numbe
   const [obs, setObs] = useState("");
   const declarado = denominaciones.reduce((t, v) => t + (Number(cant[v]) || 0) * Math.round(v * 100), 0);
   const diferencia = declarado - esperado;
+  const cuadrarAutomatico = () => {
+    const auto = desglosarDenominaciones(esperado, denominaciones);
+    const nuevo: Record<string, string> = {};
+    for (const [k, n] of Object.entries(auto)) nuevo[k] = String(n);
+    setCant(nuevo);
+  };
   return (
     <form action={accion} data-testid="form-cierre">
       <input type="hidden" name="caja" value={cajaId} />
+      <div className="fila" style={{ marginBottom: 10 }}>
+        <button type="button" className="sec" data-testid="btn-cuadrar-sistema" onClick={cuadrarAutomatico}>
+          Arqueo automático / Cuadrar sistema
+        </button>
+        <button type="button" className="sec chico" onClick={() => setCant({})}>
+          Limpiar conteo
+        </button>
+      </div>
       <div className="arqueo">
         {denominaciones.map((v) => (
           <label key={v} className="den">
-            <span>{v >= 10 ? "Billete" : v === 0.01 ? "Céntimos" : "Moneda"} S/ {v.toFixed(2)}</span>
+            <span>{v >= 10 ? "Billete" : "Moneda"} S/ {v.toFixed(2)}</span>
             <input
               name={`den_${v}`}
               type="number"

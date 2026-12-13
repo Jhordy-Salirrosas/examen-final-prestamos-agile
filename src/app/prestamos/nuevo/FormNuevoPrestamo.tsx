@@ -23,8 +23,8 @@ import {
 const ESTADO_CLIENTE: Record<string, string> = {
   nuevo: "Cliente nuevo",
   al_dia: "Al día",
-  moroso: "MOROSO",
-  extrajudicial: "EXTRAJUDICIAL",
+  moroso: "Moroso",
+  extrajudicial: "Extrajudicial",
 };
 
 export default function FormNuevoPrestamo({

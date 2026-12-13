@@ -24,10 +24,13 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
     <>
       <div className="encabezado">
         <div>
-          <h1>Consulta de préstamos</h1>
+          <div className="fila" style={{ alignItems: "center", gap: 10 }}>
+            <h1 style={{ margin: 0 }}>Consulta de préstamos</h1>
+            <span className="etiqueta suave" data-testid="badge-solo-lectura">Solo lectura</span>
+          </div>
           <p className="subtitulo">
-            Búsqueda expresa por DNI, código de préstamo o nombre en <b>todas las agencias</b>, para atender el <b>cobro interagencia</b>.
-            La cartera de otras agencias no se muestra sin una búsqueda.
+            Vista de consulta de <b>solo lectura</b>: búsqueda expresa por DNI, código de préstamo o nombre en <b>todas las agencias</b> (sin edición ni registro directo).
+            La cartera de otras agencias no se muestra sin una búsqueda; para cobrar una cuota interagencia, abra el préstamo desde los resultados.
           </p>
         </div>
         <Link href="/padron" className="boton sec">Padrón local (respaldo RENIEC)</Link>

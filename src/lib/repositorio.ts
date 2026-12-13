@@ -302,7 +302,7 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     if (pr.pagos.some((p) => p.fecha > hoy))
       throw new ErrorNegocio(["Hay pagos con fecha posterior a la fecha actual simulada: avance la fecha para registrar."]);
     if (hoy < pr.fecha) throw new ErrorNegocio(["La fecha actual es anterior al desembolso del préstamo."]);
-    const errores = validarPago(pr.ev, d.monto);
+    const errores = validarPago(pr.ev, d.monto, d.medio);
     if (errores.length) throw new ErrorNegocio(errores);
     const { ap, detalle } = calcularPago(pr.plan, historico, hoy, d.monto);
     const [{ serie }] = await q`select serie from agencias where id = ${d.agenciaId}`;
