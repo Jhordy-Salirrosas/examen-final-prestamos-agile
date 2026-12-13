@@ -28,8 +28,8 @@ export default async function Padron({ searchParams }: { searchParams: Promise<{
       </div></div>
       <section className="kpis">
         <div className="kpi azul"><div className="t"><i className="punto" />Personas en el padrón</div><div className="v">{todas.length}</div><div className="s"><b>{conPrestamo}</b> ya son clientes</div></div>
-        <div className="kpi verde"><div className="t"><i className="punto" />Aptas para préstamo</div><div className="v">{aptas}</div><div className="s">Peruanas, DNI vigente, 18–80 años, no fallecidas</div></div>
-        <div className="kpi rojo"><div className="t"><i className="punto" />No aptas</div><div className="v">{todas.length - aptas}</div><div className="s">DNI caducado, fallecido o fuera de 18–80 años</div></div>
+        <div className="kpi verde"><div className="t"><i className="punto" />Aptas para préstamo</div><div className="v">{aptas}</div><div className="s">Peruanas, DNI vigente, mayores de 18, no fallecidas</div></div>
+        <div className="kpi rojo"><div className="t"><i className="punto" />No aptas</div><div className="v">{todas.length - aptas}</div><div className="s">DNI caducado, fallecido o menor de 18 años</div></div>
       </section>
       <div className="grid2">
         <div className="panel">

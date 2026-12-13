@@ -260,7 +260,7 @@ export default function FormNuevoPrestamo({
             </div>
           )}
           {dniEnviado === dni && <Errores errores={estado.errores} />}
-          <button type="submit" disabled={enviando || tipo !== "DNI" || !persona || !consulta?.ok || avisosDni.length > 0}>
+          <button type="submit" disabled={enviando || !docAceptado || !persona || !consulta?.ok || avisosDni.length > 0}>
             {enviando ? "Registrando…" : "Registrar préstamo y generar cronograma"}
           </button>
         </div>
