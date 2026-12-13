@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatoFecha, formatoFechaLarga } from "@/lib/fechas";
-import { MORA_DIARIA, soles, TASA_PERIODO } from "@/lib/negocio";
+import { MORA_DIARIA, soles, TASA_PERIODO, describirCuotas } from "@/lib/negocio";
 import { cargarPrestamos } from "@/lib/repositorio";
 import { sesionLectura } from "@/lib/sesion";
 import BotonImprimir from "../../../componentes/BotonImprimir";
@@ -37,7 +37,7 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
         </header>
         <div className="resumen-doc">
           <div><span>Monto prestado</span><b>{soles(p.capital)}</b></div>
-          <div><span>Cuota fija</span><b>{soles(p.cuotaFija)}</b></div>
+          <div><span>Cuotas</span><b>{describirCuotas(p.plan)}</b></div>
           <div><span>N.° de cuotas</span><b>{p.plazo}</b></div>
           <div><span>Total a pagar</span><b>{soles(total)}</b></div>
         </div>

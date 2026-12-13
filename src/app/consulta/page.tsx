@@ -9,7 +9,7 @@ import { Leyenda, TablaPrestamos } from "../componentes/ui";
 const sinTildes = (t: string) => t.toLocaleLowerCase("es").normalize("NFD").replace(/[̀-ͯ]/g, "");
 const MEDIO: Record<string, string> = { efectivo: "Efectivo", yape: "Yape", transferencia: "Transferencia" };
 
-/** Consulta expresa de solo lectura por DNI, código o nombre en TODAS las agencias: refleja cobro interagencia. */
+/** Consulta y cobranza inter-agencia: búsqueda expresa por DNI, código o nombre en TODAS las agencias: refleja cobro interagencia. */
 export default async function Consulta({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const sp = await searchParams;
   const s = await sesionAsesor();
@@ -34,11 +34,11 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
         <div>
           <div className="fila" style={{ alignItems: "center", gap: 10 }}>
             <h1 style={{ margin: 0 }}>Consulta de préstamos</h1>
-            <span className="etiqueta suave" data-testid="badge-solo-lectura">Solo lectura</span>
+            <span className="etiqueta suave" data-testid="badge-interagencia">Consulta y cobranza inter-agencia</span>
           </div>
           <p className="subtitulo">
-            Vista de consulta de <b>solo lectura</b>: refleja préstamos y <b>cobros interagencia</b> (pagos registrados en otra agencia) en{" "}
-            <b>todas las agencias</b>, sin permitir editar desde esta pantalla. La cartera de otras agencias no se muestra sin una búsqueda.
+            <b>Consulta y cobranza inter-agencia</b>: busque préstamos de <b>todas las agencias</b> y registre el cobro en su agencia
+            ({s.usuario.agencia}), con su caja abierta. Los datos del préstamo no se editan; la cartera de otras agencias no se muestra sin una búsqueda.
           </p>
         </div>
         <Link href="/padron" className="boton sec">Padrón local (respaldo RENIEC)</Link>
@@ -57,7 +57,7 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
           <>
             {otras > 0 && (
               <div className="alerta info" style={{ marginTop: 12 }} data-testid="aviso-interagencia">
-                {otras} préstamo(s) de otra agencia (consulta de solo lectura): abra el préstamo para registrar un cobro interagencia en la agencia{" "}
+                {otras} préstamo(s) de otra agencia: abra el préstamo para registrar un cobro interagencia en la agencia{" "}
                 {s.usuario.agencia} con su serie.
               </div>
             )}
@@ -67,7 +67,7 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
 
             {pagosInteragencia.length > 0 && (
               <div style={{ marginTop: 18 }} data-testid="seccion-cobros-interagencia">
-                <h2 style={{ marginBottom: 8 }}>Cobros interagencia registrados en otra agencia (solo lectura)</h2>
+                <h2 style={{ marginBottom: 8 }}>Cobros inter-agencia registrados</h2>
                 <div className="tabla-marco"><div className="tabla-scroll">
                   <table data-testid="tabla-cobros-interagencia">
                     <thead>

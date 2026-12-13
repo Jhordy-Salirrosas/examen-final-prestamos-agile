@@ -2,8 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatoFecha, sumarDias } from "@/lib/fechas";
-import { ETIQUETA_ESTADO, MORA_DIARIA, resumirCliente, soles, TASA_PERIODO } from "@/lib/negocio";
-import { cargarPrestamos, listarAgencias, type PrestamoCompleto } from "@/lib/repositorio";
+import { describirCuotas, ETIQUETA_ESTADO, MORA_DIARIA, resumirCliente, soles, TASA_PERIODO } from "@/lib/negocio";
+import { cargarPrestamos, type PrestamoCompleto } from "@/lib/repositorio";
 import { sesionLectura } from "@/lib/sesion";
 import { Badges } from "../../componentes/ui";
 import FormPago from "./FormPago";
@@ -26,7 +26,7 @@ export default async function DetallePrestamo({
   const sql = db();
   const [p] = await cargarPrestamos(sql, s.hoy, { prestamoId: Number(id) });
   if (!p) notFound();
-  const [delCliente, agencias] = await Promise.all([cargarPrestamos(sql, s.hoy, { clienteId: p.cliente.id }), listarAgencias(sql)]);
+  const delCliente = await cargarPrestamos(sql, s.hoy, { clienteId: p.cliente.id });
   const cliente = resumirCliente(delCliente);
   const ev = p.ev;
   const totalCuotas = p.plan.reduce((a, c) => a + c.cuota, 0);
@@ -93,7 +93,7 @@ export default async function DetallePrestamo({
           <dl className="dl">
             <dt>Agencia</dt><dd>{p.agencia} · {p.asesor}</dd>
             <dt>Desembolso</dt><dd>{formatoFecha(p.fecha)} · {soles(p.capital)}</dd>
-            <dt>Plazo</dt><dd>{p.plazo} mes(es) · cuota {soles(p.cuotaFija)} cada 30 días</dd>
+            <dt>Plazo</dt><dd>{p.plazo} mes(es) · {describirCuotas(p.plan)}, cada 30 días</dd>
             <dt>Tasa</dt><dd>TEA 30 % ({(TASA_PERIODO * 100).toFixed(4)} % cada 30 días) · mora {MORA_DIARIA * 100} % diario</dd>
             <dt>Total del cronograma</dt><dd>{soles(totalCuotas)}</dd>
           </dl>
@@ -176,8 +176,7 @@ export default async function DetallePrestamo({
                 plan={p.plan}
                 pagos={p.pagos.map((x) => ({ id: x.id, fecha: x.fecha, monto: x.monto }))}
                 hoy={s.hoy}
-                agencias={agencias}
-                cajasAbiertas={s.cajaAbierta && s.caja ? [s.caja.agencia_id] : []}
+                agenciaCobra={s.cajaAbierta && s.usuario.agencia_id ? { id: s.usuario.agencia_id, nombre: s.usuario.agencia ?? "" } : null}
                 agenciaPrestamo={p.agencia}
               />
             )}
@@ -206,7 +205,7 @@ interface Evento { fecha: string; tipo: string; titulo: string; texto?: string; 
 /** Desembolso, pagos (con su aplicación), caída en mora, extrajudicial, hoy y próximo vencimiento. */
 function lineaDeTiempo(p: PrestamoCompleto, hoy: string): Evento[] {
   const ev = p.ev;
-  const e: Evento[] = [{ fecha: p.fecha, tipo: "", titulo: `Desembolso de ${soles(p.capital)}`, texto: `${p.plazo} cuotas de ${soles(p.cuotaFija)} · Agencia ${p.agencia} · ${p.asesor}`, orden: 0 }];
+  const e: Evento[] = [{ fecha: p.fecha, tipo: "", titulo: `Desembolso de ${soles(p.capital)}`, texto: `${describirCuotas(p.plan)} · Agencia ${p.agencia} · ${p.asesor}`, orden: 0 }];
   for (const g of p.pagos) {
     if (g.fecha > hoy) continue;
     const ap = ev.aplicaciones.get(g.id);

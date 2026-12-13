@@ -7,9 +7,9 @@ import { formatoFecha } from "@/lib/fechas";
 import CampoFecha from "../../componentes/CampoFecha";
 import {
   aCentimos,
+  describirCuotas,
   edad,
   EDAD_DNI_NO_CADUCA,
-  EDAD_MAX,
   EDAD_MIN,
   ETIQUETA_ESTADO,
   generarCronograma,
@@ -50,9 +50,12 @@ export default function FormNuevoPrestamo({
   const [caducidad, setCaducidad] = useState<string | null>(null);
   const [noCaduca, setNoCaduca] = useState(false);
 
+  const esRuc = tipo === "RUC";
+  const docAceptado = tipo === "DNI" || esRuc;
+  const largoDoc = esRuc ? 11 : 8;
   const consultar = () =>
     iniciar(async () => {
-      setConsulta(await consultarDni(dni, respaldo));
+      setConsulta(await consultarDni(dni, respaldo, esRuc ? "RUC" : "DNI"));
       setNacimiento(null);
       setCaducidad(null);
       setNoCaduca(false);
@@ -73,7 +76,7 @@ export default function FormNuevoPrestamo({
   if (persona && enLinea) {
     if (nacimiento) {
       const e = edad(nacimiento, hoy);
-      if (e < EDAD_MIN || e > EDAD_MAX) avisosDni.push(`Edad fuera de rango: ${e} años (se presta de ${EDAD_MIN} a ${EDAD_MAX}).`);
+      if (e < EDAD_MIN) avisosDni.push(`Menor de edad: ${e} años (se presta desde los ${EDAD_MIN} años).`);
       if (noCaduca && e < EDAD_DNI_NO_CADUCA) avisosDni.push("Solo el DNI de mayores de 60 años no caduca.");
     }
     if (!noCaduca && caducidad && caducidad < hoy) avisosDni.push(`El DNI está CADUCADO (venció el ${formatoFecha(caducidad)}).`);
@@ -87,31 +90,32 @@ export default function FormNuevoPrestamo({
           <div className="fila">
             <div className="campo">
               <label htmlFor="tipo_documento">Tipo de documento</label>
-              <select id="tipo_documento" name="tipo_documento" value={tipo} onChange={(e) => setTipo(e.target.value)}>
+              <select id="tipo_documento" name="tipo_documento" value={tipo} onChange={(e) => { setTipo(e.target.value); setDni(""); setConsulta(null); }}>
                 <option value="DNI">DNI (peruano)</option>
+                <option value="RUC">RUC 10 (persona natural)</option>
                 <option value="CE">Carné de extranjería (se rechaza)</option>
                 <option value="PAS">Pasaporte (se rechaza)</option>
               </select>
-              <small>Solo nacionales con DNI vigente</small>
+              <small>DNI vigente o RUC 10 · RUC 20 (empresa) se rechaza</small>
             </div>
             <div className="campo">
-              <label htmlFor="dni">N.° de DNI</label>
+              <label htmlFor="dni">{esRuc ? "N.° de RUC" : "N.° de DNI"}</label>
               <input
                 id="dni"
-                name="dni"
+                name="documento"
                 inputMode="numeric"
-                maxLength={8}
+                maxLength={largoDoc}
                 value={dni}
                 onChange={(e) => {
                   setDni(e.target.value.replace(/\D/g, ""));
                   setConsulta(null);
                 }}
-                placeholder="8 dígitos"
-                disabled={tipo !== "DNI"}
+                placeholder={esRuc ? "11 dígitos (10…)" : "8 dígitos"}
+                disabled={!docAceptado}
               />
             </div>
-            <button type="button" onClick={consultar} disabled={tipo !== "DNI" || dni.length !== 8 || consultando}>
-              {consultando ? "Consultando…" : "Consultar RENIEC"}
+            <button type="button" onClick={consultar} disabled={!docAceptado || dni.length !== largoDoc || consultando}>
+              {consultando ? "Consultando…" : esRuc ? "Consultar SUNAT y RENIEC" : "Consultar RENIEC"}
             </button>
           </div>
           <label className="check" style={{ marginTop: 6, fontSize: 12.5 }}>
@@ -121,7 +125,22 @@ export default function FormNuevoPrestamo({
           {consulta?.aviso && (
             <div className="alerta warn" data-testid="aviso-respaldo"><b>Padrón local de respaldo.</b> {consulta.aviso}</div>
           )}
-          {tipo !== "DNI" && (
+          {esRuc && dni.length >= 2 && !dni.startsWith("10") && (
+            <div className="alerta error" role="alert" data-testid="rechazo-ruc">
+              <b>{dni.startsWith("20") ? "RUC 20 (persona jurídica) rechazado." : "Serie de RUC no admitida."}</b> Solo se presta a personas
+              naturales: DNI o RUC serie 10 (contiene el DNI del titular).
+            </div>
+          )}
+          {consulta?.ruc && (
+            <div className={`alerta ${consulta.ruc.verificadoSunat ? "ok" : "warn"}`} data-testid="datos-ruc">
+              <b>RUC {consulta.ruc.numero}</b> → DNI <b>{consulta.ruc.dni}</b>{" "}
+              {consulta.ruc.verificadoSunat
+                ? <>· SUNAT: {consulta.ruc.razonSocial}{consulta.ruc.situacion ? ` (${consulta.ruc.situacion})` : ""}</>
+                : <>· {consulta.ruc.aviso}</>}
+              <div className="muted" style={{ marginTop: 4 }}>El cliente se unifica por su DNI: el RUC 10 comparte el mismo tope de S/ 10 000 y los mismos bloqueos.</div>
+            </div>
+          )}
+          {!docAceptado && (
             <div className="alerta error" role="alert" data-testid="rechazo-documento">
               <b>{tipo === "CE" ? "Carné de extranjería" : "Pasaporte"} rechazado.</b> El negocio solo presta a <b>nacionales
               (peruanos) con DNI vigente</b> y no fallecido, verificado en el padrón RENIEC, para que el nombre sea exacto en un
@@ -150,7 +169,7 @@ export default function FormNuevoPrestamo({
                   <div className="campo">
                     <label htmlFor="fecha_nacimiento">Fecha de nacimiento (del DNI físico)</label>
                     <CampoFecha id="fecha_nacimiento" name="fecha_nacimiento" required onCambio={setNacimiento} />
-                    <small>Se presta de {EDAD_MIN} a {EDAD_MAX} años</small>
+                    <small>Se presta desde los {EDAD_MIN} años (sin edad máxima)</small>
                   </div>
                   <div className="campo">
                     <label htmlFor="fecha_caducidad">Fecha de caducidad del DNI</label>
@@ -236,7 +255,7 @@ export default function FormNuevoPrestamo({
           </p>
           {plan && (
             <div className="alerta info">
-              {plan.length} cuota(s) de <b>{soles(plan[0].cuota)}</b> · Total a pagar{" "}
+              <b>{describirCuotas(plan)}</b> · Total a pagar{" "}
               <b>{soles(plan.reduce((s, c) => s + c.cuota, 0))}</b> · Intereses {soles(plan.reduce((s, c) => s + c.interes, 0))}
             </div>
           )}

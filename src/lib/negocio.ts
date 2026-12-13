@@ -15,7 +15,6 @@ export const MORA_DIARIA = 0.01; // 1 % diario sobre la deuda atrasada
 export const DIAS_PARA_EXTRAJUDICIAL = 365; // un año moroso sin ningún abono
 export const DIAS_SEMANA = 7; // "vence esta semana" = en los próximos 7 días
 export const EDAD_MIN = 18;
-export const EDAD_MAX = 80;
 export const EDAD_DNI_NO_CADUCA = 60; // el DNI de los mayores de 60 años no caduca
 
 export type Centimos = number;
@@ -304,6 +303,25 @@ export function nombreCompleto(p: Pick<PersonaReniec, "nombres" | "apellido_pate
 }
 
 export const DNI_VALIDO = /^\d{8}$/;
+export const RUC_VALIDO = /^\d{11}$/;
+
+/**
+ * RUC de SUNAT: solo se atiende a personas naturales (serie 10 = 10 + DNI + dígito verificador).
+ * La serie 20 es de personas jurídicas (empresas) y se rechaza. Devuelve el DNI contenido en el RUC 10.
+ */
+export function validarRuc(ruc: string): { dni: string } | { error: string } {
+  if (!RUC_VALIDO.test(ruc)) return { error: "El RUC debe tener exactamente 11 dígitos." };
+  if (ruc.startsWith("20"))
+    return { error: "RUC 20 (persona jurídica / empresa) rechazado: solo se presta a personas naturales (RUC 10 o DNI)." };
+  if (!ruc.startsWith("10"))
+    return { error: "Solo se acepta RUC de persona natural (serie 10). Otras series (15, 17, 20) no se atienden." };
+  const pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  const suma = pesos.reduce((s, p, i) => s + p * Number(ruc[i]), 0);
+  const r = 11 - (suma % 11);
+  const verificador = r === 10 ? 0 : r === 11 ? 1 : r;
+  if (verificador !== Number(ruc[10])) return { error: "RUC inválido: el dígito verificador no corresponde." };
+  return { dni: ruc.slice(2, 10) };
+}
 
 /** Verifica la identidad del cliente contra el padrón: nacional, DNI vigente y no fallecido. */
 export function verificarIdentidad(persona: PersonaReniec | null, hoy: Fecha): string[] {
@@ -317,7 +335,7 @@ export function verificarIdentidad(persona: PersonaReniec | null, hoy: Fecha): s
   if (!persona.fecha_nacimiento) errores.push("Ingrese la fecha de nacimiento que figura en el DNI.");
   else {
     const e = edad(persona.fecha_nacimiento, hoy);
-    if (e < EDAD_MIN || e > EDAD_MAX) errores.push(`Edad fuera de rango: ${e} años (se presta de ${EDAD_MIN} a ${EDAD_MAX} años).`);
+    if (e < EDAD_MIN) errores.push(`Menor de edad: ${e} años (se presta desde los ${EDAD_MIN} años).`);
     if (!persona.fecha_caducidad && e < EDAD_DNI_NO_CADUCA)
       errores.push("Ingrese la fecha de caducidad del DNI (solo el DNI de mayores de 60 años no caduca).");
   }
@@ -364,6 +382,35 @@ export function validarSolicitud(s: SolicitudPrestamo, cliente: ResumenCliente, 
         `como máximo se le puede prestar ${soles(cliente.cupoDisponible)}.`,
     );
   return errores;
+}
+
+/** Decimales escritos en un monto ("12.50" → 2). */
+export function decimalesDe(valor: string): number {
+  const m = String(valor).trim().replace(",", ".").match(/\.(\d*)$/);
+  return m ? m[1].length : 0;
+}
+
+/** Valida el texto del monto antes de convertirlo: vacío y decimales permitidos por medio de pago. */
+export function validarTextoMonto(valor: string, medio?: MedioPago): string[] {
+  const t = String(valor ?? "").trim();
+  if (t === "") return ["Ingrese el monto a pagar."];
+  if (!/^\d+([.,]\d*)?$/.test(t)) return ["Ingrese un monto válido (solo números)."];
+  const max = medio === "efectivo" ? 1 : 2;
+  if (decimalesDe(t) > max)
+    return [medio === "efectivo"
+      ? "En efectivo solo se permite 1 decimal (múltiplos de S/ 0.10). Use Yape o transferencia para pagar con 2 decimales."
+      : "El monto admite como máximo 2 decimales."];
+  return [];
+}
+
+/** Texto de cuotas: si la última difiere por redondeo, se indica (el total es siempre la suma exacta de las cuotas). */
+export function describirCuotas(plan: Pick<CuotaPlan, "cuota">[]): string {
+  if (plan.length === 0) return "sin cuotas";
+  const primera = plan[0].cuota;
+  const ultima = plan[plan.length - 1].cuota;
+  if (plan.length === 1) return `1 cuota de ${soles(primera)}`;
+  if (ultima === primera) return `${plan.length} cuotas de ${soles(primera)}`;
+  return `${plan.length - 1} cuota(s) de ${soles(primera)} y la última de ${soles(ultima)}`;
 }
 
 export function validarPago(ev: Evaluacion, monto: Centimos, medio?: MedioPago): string[] {

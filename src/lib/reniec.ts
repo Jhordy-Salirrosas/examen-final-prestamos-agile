@@ -76,3 +76,42 @@ export async function consultarReniec(q: Q, dni: string, opciones: { forzarRespa
   const local = await buscarPersona(q, dni);
   return local ? { estado: "encontrado", fuente: "local", persona: local, aviso } : { estado: "no_encontrado", fuente: "local", aviso };
 }
+
+// ---------- RUC (SUNAT vía Decolecta) ----------
+
+export type ResultadoSunat =
+  | { estado: "encontrado"; fuente: "sunat"; razonSocial: string; situacion: string }
+  | { estado: "no_encontrado"; fuente: "sunat" }
+  | { estado: "sin_verificar"; fuente: "verificador"; aviso: string };
+
+const URL_SUNAT = "https://api.decolecta.com/v1/sunat/ruc";
+
+/**
+ * Valida en SUNAT (Decolecta) que el RUC exista. Si la API falla, el RUC queda validado solo por su
+ * dígito verificador (se declara como respaldo); la identidad igual se verifica con el DNI contenido.
+ */
+export async function consultarSunat(ruc: string, opciones: { forzarRespaldo?: boolean } = {}): Promise<ResultadoSunat> {
+  const clave = process.env.DECOLECTA_API_KEY;
+  let motivo: string;
+  if (opciones.forzarRespaldo) motivo = "Simulación de falla de la API solicitada por el usuario.";
+  else if (!clave) motivo = "La API SUNAT no está configurada en el servidor.";
+  else {
+    try {
+      const r = await fetch(`${URL_SUNAT}?numero=${ruc}`, {
+        headers: { Authorization: `Bearer ${clave}`, Accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+      if (r.ok && (j.numero_documento || j.razon_social)) {
+        const situacion = [limpiar(j.estado), limpiar(j.condicion)].filter(Boolean).join(" · ");
+        return { estado: "encontrado", fuente: "sunat", razonSocial: limpiar(j.razon_social), situacion };
+      }
+      if (r.ok || r.status === 404 || r.status === 422 || r.status === 400) return { estado: "no_encontrado", fuente: "sunat" };
+      motivo = `La API SUNAT respondió con error (HTTP ${r.status}).`;
+    } catch (e) {
+      motivo = (e as Error).name === "TimeoutError" ? "La API SUNAT no respondió a tiempo." : "No se pudo conectar con la API SUNAT.";
+    }
+  }
+  return { estado: "sin_verificar", fuente: "verificador", aviso: `RESPALDO RUC: ${motivo} El RUC se validó solo por su dígito verificador.` };
+}

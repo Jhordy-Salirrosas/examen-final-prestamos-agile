@@ -4,21 +4,18 @@ import { useActionState, useMemo, useState } from "react";
 import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { formatoFecha } from "@/lib/fechas";
-import { aCentimos, evaluarPrestamo, soles, validarPago, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
-import type { Agencia } from "@/lib/repositorio";
+import { aCentimos, decimalesDe, evaluarPrestamo, soles, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
 
 export default function FormPago(props: {
   prestamoId: number;
   plan: CuotaPlan[];
   pagos: PagoHistorico[];
   hoy: string;
-  agencias: Agencia[];
-  /** Agencias cuya caja tiene abierta el usuario: solo en ellas puede cobrar. */
-  cajasAbiertas: number[];
+  /** Agencia de la sesión del asesor (su caja abierta): es la única que puede cobrar. */
+  agenciaCobra: { id: number; nombre: string } | null;
   agenciaPrestamo: string;
 }) {
-  const { prestamoId, plan, pagos, hoy, agencias, cajasAbiertas, agenciaPrestamo } = props;
-  const [agenciaCobra, setAgenciaCobra] = useState(String(cajasAbiertas[0] ?? ""));
+  const { prestamoId, plan, pagos, hoy, agenciaCobra, agenciaPrestamo } = props;
   const [estado, accion, enviando] = useActionState(pagar, { errores: [] });
   const [monto, setMonto] = useState("");
   const [medio, setMedio] = useState<MedioPago>("efectivo");
@@ -26,7 +23,8 @@ export default function FormPago(props: {
   const ev = useMemo(() => evaluarPrestamo(plan, pagos, hoy), [plan, pagos, hoy]);
   const montoVacio = monto.trim() === "";
   const centimos = montoVacio ? 0 : aCentimos(monto);
-  const errores = validarPago(ev, centimos, medio);
+  const errTexto = montoVacio ? [] : validarTextoMonto(monto, medio);
+  const errores = errTexto.length ? errTexto : validarPago(ev, montoVacio ? 1 : centimos, medio).filter((e) => !montoVacio || !/monto/i.test(e));
   const simulacion = useMemo(
     () => (!montoVacio && errores.length === 0 ? evaluarPrestamo(plan, pagos, hoy, centimos) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -34,6 +32,7 @@ export default function FormPago(props: {
   );
   const ap = simulacion?.aplicaciones.get(-1);
 
+  if (!agenciaCobra) return <div className="alerta error" data-testid="pago-bloqueado">Su caja está cerrada: abra la caja de su agencia para registrar cobros (también los interagencia).</div>;
   if (ev.estado === "pagado") return <div className="alerta ok">Préstamo cancelado. No tiene deuda pendiente.</div>;
   if (ev.estado === "extrajudicial")
     return <div className="alerta error">En Proceso judicial: la agencia no recibe pagos, la cobranza es de la firma de abogados.</div>;
@@ -84,7 +83,11 @@ export default function FormPago(props: {
             placeholder={esEfectivo ? "0.0" : "0.00"}
             required
             value={monto}
-            onChange={(e) => setMonto(e.target.value)}
+            onChange={(e) => {
+              // Efectivo: máximo 1 decimal; Yape/transferencia: máximo 2. No se dejan escribir más.
+              const v = e.target.value;
+              if (decimalesDe(v) <= (esEfectivo ? 1 : 2)) setMonto(v);
+            }}
           />
           <small>
             Máx. {soles(ev.totalCancelar)} ·{" "}
@@ -112,15 +115,9 @@ export default function FormPago(props: {
         )}
         <div className="campo">
           <label htmlFor="agencia-pago">Agencia que cobra</label>
-          <select id="agencia-pago" name="agencia" required value={agenciaCobra} onChange={(e) => setAgenciaCobra(e.target.value)}>
-            {agencias.map((a) => (
-              <option key={a.id} value={a.id} disabled={!cajasAbiertas.includes(a.id)}>
-                {a.nombre}{cajasAbiertas.includes(a.id) ? " · caja abierta" : " · sin caja abierta"}
-              </option>
-            ))}
-          </select>
+          <input id="agencia-pago" value={`${agenciaCobra.nombre} · su caja abierta`} readOnly disabled data-testid="agencia-cobra" />
           <small>
-            Préstamo de {agenciaPrestamo}: se puede pagar en cualquier agencia. El cobro entra a la caja abierta de la agencia que cobra.
+            Fija según su sesión. Préstamo de {agenciaPrestamo}: se puede pagar en cualquier agencia; el cobro entra a la caja de {agenciaCobra.nombre}.
           </small>
         </div>
       </div>
@@ -139,6 +136,7 @@ export default function FormPago(props: {
         </div>
       )}
       {montoEnviado === monto && <Errores errores={estado.errores} />}
+      {montoVacio && <p className="muted" data-testid="monto-vacio" style={{ margin: "6px 0" }}>Ingrese el monto a pagar (o use un atajo).</p>}
       <button type="submit" disabled={enviando || montoVacio || errores.length > 0}>
         {enviando ? "Registrando…" : "Registrar pago y emitir comprobante"}
       </button>

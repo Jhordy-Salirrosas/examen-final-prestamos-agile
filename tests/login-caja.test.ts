@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arqueoCaja, desglosarDenominaciones, edad, evaluarPrestamo, generarCronograma, validarPago, verificarIdentidad } from "@/lib/negocio";
+import { arqueoCaja, describirCuotas, desglosarDenominaciones, edad, resumirCliente, validarRuc, validarSolicitud, validarTextoMonto, evaluarPrestamo, generarCronograma, validarPago, verificarIdentidad } from "@/lib/negocio";
 import { crearToken, firmarDatos, hashClave, leerDatos, leerToken, verificarClave } from "@/lib/auth";
 import { leerFecha, formatoFecha, sumarDias } from "@/lib/fechas";
 import { DENOMINACIONES, precintoHermes, remesaApertura, separarCierres } from "@/lib/caja";
@@ -33,7 +33,7 @@ describe("login: claves y sesión firmada", () => {
   });
 });
 
-describe("identidad: edad 18–80, DNI vigente, fallecido y discrepancia Decolecta vs padrón", () => {
+describe("identidad: mayor de 18 (sin edad máxima), DNI vigente, fallecido y discrepancia Decolecta vs padrón", () => {
   const hoy = "2026-12-13";
   const p = { dni: "12345678", nombres: "ANA", apellido_paterno: "PÉREZ", apellido_materno: "RÍOS", nacionalidad: "PERUANA", fecha_caducidad: "2030-01-01", fallecido: false };
   it("calcula la edad cumplida", () => {
@@ -41,11 +41,12 @@ describe("identidad: edad 18–80, DNI vigente, fallecido y discrepancia Decolec
     expect(edad("2008-12-14", hoy)).toBe(17);
     expect(edad("1946-12-13", hoy)).toBe(80);
   });
-  it("rechaza menores de 18 y mayores de 80", () => {
+  it("rechaza menores de 18 y no tiene tope de edad máxima", () => {
     expect(verificarIdentidad({ ...p, fecha_nacimiento: "2008-12-13" }, hoy)).toEqual([]);
-    expect(verificarIdentidad({ ...p, fecha_nacimiento: "2008-12-14" }, hoy)[0]).toMatch(/Edad fuera de rango: 17/);
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "2008-12-14" }, hoy)[0]).toMatch(/Menor de edad: 17/);
     expect(verificarIdentidad({ ...p, fecha_nacimiento: "1946-12-13", fecha_caducidad: null }, hoy)).toEqual([]);
-    expect(verificarIdentidad({ ...p, fecha_nacimiento: "1945-12-13", fecha_caducidad: null }, hoy)[0]).toMatch(/81 años/);
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "1945-12-13", fecha_caducidad: null }, hoy)).toEqual([]);
+    expect(verificarIdentidad({ ...p, fecha_nacimiento: "1930-01-01", fecha_caducidad: null }, hoy)).toEqual([]);
   });
   it("DNI sin caducidad solo para mayores de 60; caducado y fallecido se rechazan", () => {
     expect(verificarIdentidad({ ...p, fecha_nacimiento: "1990-01-01", fecha_caducidad: null }, hoy)).toHaveLength(1);
@@ -145,5 +146,98 @@ describe("fechas en formato dd/mm/aaaa y retroceso de fechas", () => {
     expect(sumarDias("2026-12-13", -1)).toBe("2026-12-12");
     expect(sumarDias("2026-12-13", -7)).toBe("2026-12-06");
     expect(sumarDias("2026-12-13", -30)).toBe("2026-11-13");
+  });
+});
+
+describe("RUC: 10 aceptado (extrae DNI), 20 rechazado", () => {
+  it("RUC 10 válido devuelve el DNI de 8 dígitos centrales", () => {
+    expect(validarRuc("10460278975")).toEqual({ dni: "46027897" });
+  });
+  it("RUC 20 (persona jurídica) se rechaza", () => {
+    expect(validarRuc("20100070970")).toMatchObject({ error: expect.stringMatching(/RUC 20/) });
+  });
+  it("dígito verificador incorrecto, otras series y largo inválido se rechazan", () => {
+    expect(validarRuc("10460278970")).toMatchObject({ error: expect.stringMatching(/verificador/) });
+    expect(validarRuc("15460278975")).toMatchObject({ error: expect.stringMatching(/serie 10/) });
+    expect(validarRuc("1046027897")).toMatchObject({ error: expect.stringMatching(/11 dígitos/) });
+  });
+  it("DNI y RUC 10 comparten el cupo de S/ 10 000 (mismo cliente por DNI)", () => {
+    // Préstamo previo de S/ 7 000 registrado con el DNI: el RUC 10 del mismo DNI solo tiene S/ 3 000 de cupo.
+    const plan = generarCronograma(S(7000), 6, "2026-12-01");
+    const ev = evaluarPrestamo(plan, [], "2026-12-13");
+    const cliente = resumirCliente([{ capital: S(7000), ev }]);
+    expect(cliente.cupoDisponible).toBe(S(3000));
+    expect(validarSolicitud({ monto: S(3500), plazo: 6, fecha: "2026-12-13" }, cliente, "2026-12-13").join(" ")).toMatch(/tope de S\/ 10 000/);
+    expect(validarSolicitud({ monto: S(3000), plazo: 6, fecha: "2026-12-13" }, cliente, "2026-12-13")).toEqual([]);
+  });
+});
+
+describe("nuevo préstamo: monto mínimo S/ 1 y bloqueos por estado", () => {
+  const nuevo = resumirCliente([]);
+  it("acepta S/ 1 y rechaza menos", () => {
+    expect(validarSolicitud({ monto: S(1), plazo: 1, fecha: "2026-12-13" }, nuevo, "2026-12-13")).toEqual([]);
+    expect(validarSolicitud({ monto: S(0.5), plazo: 1, fecha: "2026-12-13" }, nuevo, "2026-12-13")[0]).toMatch(/al menos S\/ 1/);
+  });
+  it("moroso y judicial no reciben otro préstamo aunque tengan cupo", () => {
+    const plan = generarCronograma(S(500), 3, "2025-06-01");
+    const moroso = resumirCliente([{ capital: S(500), ev: evaluarPrestamo(plan, [], "2025-08-15") }]);
+    expect(moroso.estado).toBe("moroso");
+    expect(validarSolicitud({ monto: S(100), plazo: 1, fecha: "2025-08-15" }, moroso, "2025-08-15").join(" ")).toMatch(/MOROSO/);
+    const judicial = resumirCliente([{ capital: S(500), ev: evaluarPrestamo(plan, [], "2026-08-15") }]);
+    expect(judicial.estado).toBe("extrajudicial");
+    expect(validarSolicitud({ monto: S(100), plazo: 1, fecha: "2026-08-15" }, judicial, "2026-08-15").join(" ")).toMatch(/Proceso judicial/);
+  });
+});
+
+describe("cronograma: el total es la suma exacta de las cuotas (ajuste en la última)", () => {
+  it("S/ 5 000 a 2 meses: la última cuota absorbe el redondeo", () => {
+    const plan = generarCronograma(S(5000), 2, "2026-12-13");
+    const total = plan.reduce((t, c) => t + c.cuota, 0);
+    expect(plan.reduce((t, c) => t + c.amortizacion, 0)).toBe(S(5000));
+    expect(total).toBe(plan[0].cuota + plan[1].cuota);
+    const texto = describirCuotas(plan);
+    if (plan[0].cuota === plan[1].cuota) expect(texto).toMatch(/^2 cuotas de/);
+    else expect(texto).toMatch(/y la última de/);
+  });
+  it("describe la última cuota distinta", () => {
+    expect(describirCuotas([{ cuota: 258319 }, { cuota: 258320 }])).toBe("1 cuota(s) de S/ 2,583.19 y la última de S/ 2,583.20");
+    expect(describirCuotas([{ cuota: 100 }, { cuota: 100 }])).toBe("2 cuotas de S/ 1.00");
+  });
+});
+
+describe("pagos: monto vacío, 1 decimal en efectivo y cuota más antigua primero", () => {
+  it("mensajes de monto", () => {
+    expect(validarTextoMonto("", "efectivo")).toEqual(["Ingrese el monto a pagar."]);
+    expect(validarTextoMonto("10.55", "efectivo")[0]).toMatch(/1 decimal/);
+    expect(validarTextoMonto("10.501", "efectivo")[0]).toMatch(/1 decimal/);
+    expect(validarTextoMonto("10.5", "efectivo")).toEqual([]);
+    expect(validarTextoMonto("10.55", "yape")).toEqual([]);
+    expect(validarTextoMonto("10.555", "yape")[0]).toMatch(/2 decimales/);
+  });
+  it("con dos cuotas vencidas, el pago cubre mora y luego la cuota 1 antes que la 2", () => {
+    const plan = generarCronograma(S(1000), 3, "2026-06-01");
+    const antes = evaluarPrestamo(plan, [], "2026-08-20");
+    expect(antes.cuotas.filter((c) => c.situacion === "vencida").length).toBe(2);
+    const ev = evaluarPrestamo(plan, [], "2026-08-20", antes.moraPendiente + S(50));
+    const ap = ev.aplicaciones.get(-1)!;
+    expect(ap.mora).toBe(antes.moraPendiente);
+    expect(ap.cuotas).toEqual([{ numero: 1, monto: S(50), completa: false }]);
+  });
+});
+
+describe("judicial automático: un año moroso sin abonos", () => {
+  it("pasa a judicial al cumplirse 365 días desde la cuota impaga, sin ningún pago", () => {
+    const plan = generarCronograma(S(1000), 1, "2025-01-01");
+    const venc = plan[0].vencimiento;
+    expect(evaluarPrestamo(plan, [], sumarDias(venc, 364)).estado).toBe("moroso");
+    const unAnio = evaluarPrestamo(plan, [], sumarDias(venc, 365));
+    expect(unAnio.estado).toBe("extrajudicial");
+    expect(unAnio.color).toBe("morado");
+  });
+  it("un abono reinicia el plazo del año", () => {
+    const plan = generarCronograma(S(1000), 2, "2025-01-01");
+    const abono = sumarDias(plan[0].vencimiento, 100);
+    const ev = evaluarPrestamo(plan, [{ id: 1, fecha: abono, monto: S(10) }], sumarDias(plan[0].vencimiento, 400));
+    expect(ev.estado).toBe("moroso");
   });
 });
