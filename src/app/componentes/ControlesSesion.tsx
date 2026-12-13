@@ -7,7 +7,18 @@ import CampoFecha from "./CampoFecha";
 export function SelectorFecha({ hoy }: { hoy: string }) {
   const form = useRef<HTMLFormElement>(null);
   return (
-    <form ref={form} action={cambiarFecha} className="reloj">
+    <form
+      ref={form}
+      action={cambiarFecha}
+      className="reloj"
+      onKeyDown={(e) => {
+        // Enter en el campo de fecha aplica la fecha escrita (sin esto el navegador usaría el botón «−30 d»).
+        if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
+          e.preventDefault();
+          form.current?.requestSubmit();
+        }
+      }}
+    >
       <div>
         <label htmlFor="sel-fecha">Fecha actual (simulable)</label>
         <CampoFecha
