@@ -41,8 +41,8 @@ export default async function Padron({ searchParams }: { searchParams: Promise<{
           {sp.reinicio === "ok" && <div className="alerta ok">Datos de demostración reiniciados en Supabase.</div>}
           <p>
             Borra clientes, préstamos y pagos y vuelve a cargar la semilla <b>relativa a la fecha actual ({formatoFecha(s.hoy)})</b>:
-            préstamos que vencen hoy, esta semana, morosos, con amortización parcial, pagados, extrajudiciales, un moroso que pasa a
-            extrajudicial en 5 días, un cliente con S/ 9 500 de capital y pagos en otra agencia.
+            préstamos que vencen hoy, esta semana, morosos, con amortización parcial, pagados, judiciales, un moroso que pasa a
+            proceso judicial en 5 días, un cliente con S/ 9 500 de capital y pagos en otra agencia.
           </p>
           {sp.reinicio === "cancelado" && <div className="alerta warn">Escriba REINICIAR para confirmar.</div>}
           <form action={reiniciarDemo} className="fila">

@@ -75,14 +75,14 @@ export default async function DetallePrestamo({
             <dt>Situación</dt>
             <dd>
               {cliente.estado === "moroso" ? <span className="etiqueta e-moroso">Moroso</span>
-                : cliente.estado === "extrajudicial" ? <span className="etiqueta e-extrajudicial">Extrajudicial</span>
+                : cliente.estado === "extrajudicial" ? <span className="etiqueta e-extrajudicial">Judicial</span>
                 : <span className="etiqueta e-al_dia">Al día</span>}
             </dd>
             <dt>Capital vigente</dt><dd>{soles(cliente.capitalVigente)} (cupo disponible {soles(cliente.cupoDisponible)})</dd>
             <dt>Otros préstamos</dt>
             <dd>
               {delCliente.filter((x) => x.id !== p.id).map((x) => (
-                <span key={x.id}><Link href={`/prestamos/${x.id}`}>{x.codigo}</Link> ({x.agencia}, {x.ev.estado}) </span>
+                <span key={x.id}><Link href={`/prestamos/${x.id}`}>{x.codigo}</Link> ({x.agencia}, {ETIQUETA_ESTADO[x.ev.estado]}) </span>
               ))}
               {delCliente.length === 1 && "—"}
             </dd>
@@ -122,7 +122,7 @@ export default async function DetallePrestamo({
         </div>
         {ev.estado === "moroso" && ev.diasParaExtrajudicial !== null && (
           <div className={`alerta ${ev.diasParaExtrajudicial <= 30 ? "error" : "info"}`} data-testid="aviso-extrajudicial">
-            {ev.diasParaExtrajudicial === 0 ? "Hoy" : <>Faltan <b>{ev.diasParaExtrajudicial} día(s)</b></>} para que pase a <b>Extrajudicial</b>{" "}
+            {ev.diasParaExtrajudicial === 0 ? "Hoy" : <>Faltan <b>{ev.diasParaExtrajudicial} día(s)</b></>} para que pase a <b>Proceso judicial</b>{" "}
             (el {formatoFecha(sumarDias(s.hoy, ev.diasParaExtrajudicial))}): un año moroso sin ningún abono. Cualquier abono reinicia el conteo.
           </div>
         )}
@@ -134,7 +134,7 @@ export default async function DetallePrestamo({
         )}
         {ev.estado === "extrajudicial" && (
           <div className="alerta error">
-            Préstamo en <b>Extrajudicial</b> desde el {formatoFecha(ev.extrajudicialDesde!)}: un año de morosidad sin ningún abono.
+            Préstamo en <b>Proceso judicial</b> desde el {formatoFecha(ev.extrajudicialDesde!)}: un año de morosidad sin ningún abono.
             La cobranza la realiza la firma de abogados; el cliente no puede recibir nuevos préstamos.
           </div>
         )}
@@ -229,11 +229,11 @@ function lineaDeTiempo(p: PrestamoCompleto, hoy: string): Evento[] {
     e.push({ fecha: sumarDias(vencida.vencimiento, 1), tipo: "alerta-t", titulo: `Cae en mora: cuota ${vencida.numero} sin pagar`, texto: `Desde aquí corre 1 % diario sobre la deuda vencida.`, orden: 2 });
   }
   if (ev.extrajudicialDesde) {
-    e.push({ fecha: ev.extrajudicialDesde, tipo: "extra", titulo: "Pasa a EXTRAJUDICIAL", texto: "Un año moroso sin ningún abono: la cobranza pasa a la firma de abogados.", orden: 3 });
+    e.push({ fecha: ev.extrajudicialDesde, tipo: "extra", titulo: "Pasa a Proceso judicial", texto: "Un año moroso sin ningún abono: la cobranza pasa a la firma de abogados.", orden: 3 });
   }
   e.push({ fecha: hoy, tipo: "hoy", titulo: `Hoy: ${ETIQUETA_ESTADO[ev.estado]}`, texto: ev.estado === "pagado" ? "Préstamo cancelado." : `Deuda total ${soles(ev.totalCancelar)}`, orden: 4 });
   if (ev.estado === "moroso" && ev.diasParaExtrajudicial !== null) {
-    e.push({ fecha: sumarDias(hoy, ev.diasParaExtrajudicial), tipo: "futuro", titulo: "Pasaría a extrajudicial si no abona", orden: 5 });
+    e.push({ fecha: sumarDias(hoy, ev.diasParaExtrajudicial), tipo: "futuro", titulo: "Pasaría a proceso judicial si no abona", orden: 5 });
   } else if (ev.estado === "vigente" && ev.proximaCuota && ev.proximaCuota.vencimiento > hoy) {
     e.push({ fecha: ev.proximaCuota.vencimiento, tipo: "futuro", titulo: `Próximo vencimiento: cuota ${ev.proximaCuota.numero}`, texto: soles(ev.proximaCuota.pendiente), orden: 5 });
   }

@@ -177,21 +177,55 @@ export async function abrirCaja(sql: Q, d: DatosApertura): Promise<number> {
   })) as number;
 }
 
+export const OBS_CIERRE_AUTO = "Cierre automático por cambio de fecha";
+
 /**
- * En modo de fecha simulada, abre automáticamente la caja del día simulado si aún no existe,
- * permitiendo operar Cartera, Consulta, Nuevo préstamo y Cobranza sin bloqueo por días previos.
+ * Cierra automáticamente cualquier caja abierta de la agencia que corresponda a otra fecha
+ * (cuadrando exacto con el efectivo esperado) para evitar bloqueos al cambiar de día o simular fechas.
+ */
+export async function cerrarCajasAlCambiarFecha(sql: Q, agenciaId: number, fechaDestino: Fecha): Promise<number> {
+  return (await sql.begin(async (tx) => {
+    const q = tx as unknown as Q;
+    await q`select id from agencias where id = ${agenciaId} for update`;
+    const abiertas = await q<{ id: number }[]>`
+      select id from cajas where agencia_id = ${agenciaId} and estado = 'abierta' and fecha <> ${fechaDestino} for update`;
+    for (const c of abiertas) {
+      const id = Number(c.id);
+      const a = arqueoCaja(await movimientosCaja(q, [id]));
+      const den = desglosarDenominaciones(a.esperado, DENOMINACIONES);
+      const denFmt: Record<string, number> = {};
+      for (const [k, n] of Object.entries(den)) denFmt[Number(k).toFixed(2)] = n;
+      await q`
+        update cajas set estado = 'cerrada', cerrada_en = now(), esperado = ${a.esperado / 100}, declarado = ${a.esperado / 100},
+               diferencia = 0, denominaciones = ${q.json(denFmt)}, observacion = ${OBS_CIERRE_AUTO}
+        where id = ${id}`;
+    }
+    return abiertas.length;
+  })) as number;
+}
+
+/**
+ * En cambio de fecha (simulada o al volver a una fecha con cierre automático), asegura que la caja
+ * del día destino esté abierta sin bloquear Cartera, Consulta, Nuevo préstamo ni Cobranza.
  */
 export async function asegurarCajaSimulada(
   sql: Q,
   d: { agenciaId: number; usuarioId: number; fecha: Fecha },
 ): Promise<Caja | null> {
-  const existente = await cajaDelDia(sql, d.agenciaId, d.fecha);
-  if (existente) return existente;
   return (await sql.begin(async (tx) => {
     const q = tx as unknown as Q;
     await q`select id from agencias where id = ${d.agenciaId} for update`;
     const ya = await cajaDelDia(q, d.agenciaId, d.fecha);
-    if (ya) return ya;
+    if (ya) {
+      if (ya.estado === "cerrada" && ya.observacion === OBS_CIERRE_AUTO) {
+        await q`
+          update cajas set estado = 'abierta', cerrada_en = null, esperado = null, declarado = null,
+                 diferencia = null, denominaciones = null, observacion = null
+          where id = ${ya.id}`;
+        return obtenerCaja(q, ya.id);
+      }
+      return ya;
+    }
     const [ag] = await q`select serie from agencias where id = ${d.agenciaId}`;
     if (!ag) return null;
     const rem = remesaApertura(d.agenciaId, ag.serie, d.fecha);

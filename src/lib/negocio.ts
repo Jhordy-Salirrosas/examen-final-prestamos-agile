@@ -357,7 +357,7 @@ export function validarSolicitud(s: SolicitudPrestamo, cliente: ResumenCliente, 
     errores.push("El plazo debe ser de 1 a 60 meses (mínimo un mes, máximo cinco años).");
   if (s.fecha > hoy) errores.push("La fecha del préstamo no puede ser posterior a la fecha actual.");
   if (cliente.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo hasta ponerse al día.");
-  if (cliente.estado === "extrajudicial") errores.push("El cliente está en Extrajudicial: no puede recibir otro préstamo.");
+  if (cliente.estado === "extrajudicial") errores.push("El cliente está en Proceso judicial: no puede recibir otro préstamo.");
   if (s.monto <= TOPE_CAPITAL && cliente.capitalVigente + s.monto > TOPE_CAPITAL)
     errores.push(
       `Supera el tope de S/ 10 000 de capital por cliente: ya tiene ${soles(cliente.capitalVigente)} vigentes; ` +
@@ -370,10 +370,10 @@ export function validarPago(ev: Evaluacion, monto: Centimos, medio?: MedioPago):
   const errores: string[] = [];
   if (ev.estado === "pagado") errores.push("El préstamo ya está cancelado.");
   if (ev.estado === "extrajudicial")
-    errores.push("El préstamo está en Extrajudicial: la cobranza la realiza la firma de abogados, no la agencia.");
+    errores.push("El préstamo está en Proceso judicial: la cobranza la realiza la firma de abogados, no la agencia.");
   if (!Number.isInteger(monto) || monto <= 0) errores.push("Ingrese monto mayor a cero.");
   if (Number.isInteger(monto) && monto > 0 && medio === "efectivo" && monto % 10 !== 0)
-    errores.push("En efectivo el monto debe ser múltiplo de S/ 0.10. Use Yape o transferencia para pagar con céntimos exactos.");
+    errores.push("En efectivo solo se permite 1 decimal (múltiplos de S/ 0.10). Use Yape o transferencia para pagar con 2 decimales.");
   if (monto > ev.totalCancelar)
     errores.push(`El monto excede la deuda total del préstamo (${soles(ev.totalCancelar)}). No hay pagos en exceso.`);
   if (ev.ultimoPago && ev.ultimoPago > ev.hoy)
@@ -396,7 +396,7 @@ export function aCentimos(valor: string | number): Centimos {
 export const ETIQUETA_ESTADO: Record<EstadoPrestamo, string> = {
   vigente: "Vigente",
   moroso: "Moroso",
-  extrajudicial: "Extrajudicial",
+  extrajudicial: "Judicial",
   pagado: "Pagado",
 };
 

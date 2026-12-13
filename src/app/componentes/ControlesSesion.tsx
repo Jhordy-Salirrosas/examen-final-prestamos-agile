@@ -18,6 +18,9 @@ export function SelectorFecha({ hoy }: { hoy: string }) {
           onCambio={(iso) => iso && iso !== hoy && form.current?.requestSubmit()}
         />
       </div>
+      <button name="accion" value="-30" title="Retroceder 30 días">−30 d</button>
+      <button name="accion" value="-7" title="Retroceder una semana">−7 d</button>
+      <button name="accion" value="-1" title="Retroceder un día">−1 d</button>
       <button name="accion" value="+1" title="Avanzar un día">+1 d</button>
       <button name="accion" value="+7" title="Avanzar una semana">+7 d</button>
       <button name="accion" value="+30" title="Avanzar 30 días">+30 d</button>

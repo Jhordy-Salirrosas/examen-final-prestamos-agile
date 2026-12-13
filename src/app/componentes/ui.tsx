@@ -11,7 +11,7 @@ export function Leyenda() {
       <span><i className="muestra m-amarillo" />Vence hoy</span>
       <span><i className="muestra m-verde" />Vence esta semana (próximos 7 días)</span>
       <span><i className="muestra m-negro" />Pagado</span>
-      <span><i className="muestra m-morado" />Extrajudicial</span>
+      <span><i className="muestra m-morado" />Judicial</span>
       <span><i className="muestra m-ninguno" />Vigente al día</span>
     </div>
   );
@@ -26,7 +26,7 @@ const TEXTO_COLOR: Record<Color, string> = {
   amarillo: "Vence hoy",
   verde: "Vence esta semana",
   negro: "Pagado",
-  morado: "Extrajudicial",
+  morado: "Judicial",
   ninguno: "",
 };
 
@@ -35,10 +35,10 @@ export function Aviso({ color }: { color: Color }) {
   return <span className={`etiqueta e-${color}`}>{TEXTO_COLOR[color]}</span>;
 }
 
-/** Días que faltan para extrajudicial: se avisa cuando quedan 30 días o menos. */
+/** Días que faltan para proceso judicial: se avisa cuando quedan 30 días o menos. */
 export const AVISO_EXTRAJUDICIAL_DIAS = 30;
 
-/** Estado + aviso de vencimiento + «Mora detenida» + cuenta regresiva a extrajudicial. */
+/** Estado + aviso de vencimiento + «Mora detenida» + cuenta regresiva a proceso judicial. */
 export function Badges({ ev }: { ev: Evaluacion }) {
   const aviso = ev.color === "amarillo" || ev.color === "verde" ? ev.color : "ninguno";
   return (
@@ -57,7 +57,7 @@ export function Badges({ ev }: { ev: Evaluacion }) {
       )}
       {ev.diasParaExtrajudicial !== null && ev.diasParaExtrajudicial <= AVISO_EXTRAJUDICIAL_DIAS && (
         <span className="etiqueta cuenta" data-badge="dias-extrajudicial">
-          Extrajudicial en {ev.diasParaExtrajudicial} d
+          Judicial en {ev.diasParaExtrajudicial} d
         </span>
       )}
     </span>

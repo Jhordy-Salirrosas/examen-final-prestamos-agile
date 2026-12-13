@@ -126,21 +126,24 @@ describe("precisión de pago y validación de monto vacío", () => {
   it("muestra 'Ingrese monto mayor a cero.' cuando el monto está vacío o es 0", () => {
     expect(validarPago(ev, 0, "efectivo")).toContain("Ingrese monto mayor a cero.");
   });
-  it("exige múltiplos de S/ 0.10 en efectivo y permite 2 decimales en Yape y transferencia", () => {
-    expect(validarPago(ev, S(100.05), "efectivo")[0]).toMatch(/múltiplo de S\/ 0\.10/);
+  it("exige 1 decimal (múltiplos de S/ 0.10) en efectivo y permite 2 decimales en Yape y transferencia", () => {
+    expect(validarPago(ev, S(100.05), "efectivo")[0]).toMatch(/1 decimal \(múltiplos de S\/ 0\.10\)/);
     expect(validarPago(ev, S(100.1), "efectivo")).toEqual([]);
     expect(validarPago(ev, S(100.05), "yape")).toEqual([]);
     expect(validarPago(ev, S(100.05), "transferencia")).toEqual([]);
   });
 });
 
-describe("fechas en formato dd/mm/aaaa", () => {
-  it("lee dd/mm/aaaa y rechaza fechas inválidas", () => {
+describe("fechas en formato dd/mm/aaaa y retroceso de fechas", () => {
+  it("lee dd/mm/aaaa, retrocede días y rechaza fechas inválidas", () => {
     expect(leerFecha("05/03/2027")).toBe("2027-03-05");
     expect(leerFecha("5/3/2027")).toBe("2027-03-05");
     expect(leerFecha("2027-03-05")).toBe("2027-03-05");
     expect(leerFecha("31/02/2027")).toBeNull();
     expect(leerFecha("03/05")).toBeNull();
     expect(formatoFecha("2027-03-05")).toBe("05/03/2027");
+    expect(sumarDias("2026-12-13", -1)).toBe("2026-12-12");
+    expect(sumarDias("2026-12-13", -7)).toBe("2026-12-06");
+    expect(sumarDias("2026-12-13", -30)).toBe("2026-11-13");
   });
 });

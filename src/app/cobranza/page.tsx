@@ -91,7 +91,7 @@ export default async function Cobranza() {
         </div></div>
         <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
           «A cobrar» = cuotas vencidas + cuota que vence hoy + mora. El pago se aplica primero a la mora y luego a la cuota más antigua.
-          Los préstamos en extrajudicial no se cobran en agencia (los gestiona la firma de abogados).
+          Los préstamos en proceso judicial no se cobran en agencia (los gestiona la firma de abogados).
         </p>
       </article>
 

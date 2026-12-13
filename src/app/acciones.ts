@@ -16,7 +16,7 @@ import {
   type ResumenCliente,
 } from "@/lib/negocio";
 import { buscarPersona, mensajeError, otorgarPrestamo, registrarPago, resumenClientePorDni } from "@/lib/repositorio";
-import { abrirCaja, cerrarCaja, DENOMINACIONES, registrarRemesa } from "@/lib/caja";
+import { abrirCaja, asegurarCajaSimulada, cerrarCaja, cerrarCajasAlCambiarFecha, DENOMINACIONES, registrarRemesa } from "@/lib/caja";
 import { consultarReniec, detectarDiscrepanciaPadron, type DiscrepanciaIdentidad, type FuenteIdentidad } from "@/lib/reniec";
 import { COOKIE_SESION, crearToken, DURACION_SESION, firmarDatos, leerDatos, verificarClave } from "@/lib/auth";
 import { sembrar } from "@/lib/semilla";
@@ -68,8 +68,15 @@ export async function cambiarFecha(formData: FormData) {
   const accion = String(formData.get("accion") ?? "fijar");
   let nueva = leerFecha(formData.get("fecha")) ?? "";
   if (accion === "real") nueva = s.hoyReal;
-  else if (accion.startsWith("+")) nueva = sumarDias(s.hoy, Number(accion.slice(1)));
+  else if (/^[+-]\d+$/.test(accion)) nueva = sumarDias(s.hoy, Number(accion));
   if (!esFechaValida(nueva)) return;
+  if (s.usuario.agencia_id && nueva !== s.hoy) {
+    const sql = db();
+    await cerrarCajasAlCambiarFecha(sql, s.usuario.agencia_id, nueva);
+    if (nueva !== s.hoyReal) {
+      await asegurarCajaSimulada(sql, { agenciaId: s.usuario.agencia_id, usuarioId: s.usuario.id, fecha: nueva });
+    }
+  }
   if (nueva === s.hoyReal) c.delete(COOKIE_FECHA);
   else c.set(COOKIE_FECHA, nueva, { path: "/", maxAge: UN_ANIO });
   revalidatePath("/", "layout");
@@ -146,7 +153,7 @@ export async function consultarDni(dni: string, forzarRespaldo = false): Promise
     }
   }
   if (resumen.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo.");
-  if (resumen.estado === "extrajudicial") errores.push("El cliente está en Extrajudicial: no puede recibir otro préstamo.");
+  if (resumen.estado === "extrajudicial") errores.push("El cliente está en Proceso judicial: no puede recibir otro préstamo.");
   if (resumen.cupoDisponible <= 0) errores.push("El cliente ya tiene S/ 10 000 de capital vigente: no tiene cupo.");
   const c = await cookies();
   if (discrepancia || errores.length > 0) {

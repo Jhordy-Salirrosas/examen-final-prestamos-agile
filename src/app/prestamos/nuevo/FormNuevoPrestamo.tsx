@@ -24,7 +24,7 @@ const ESTADO_CLIENTE: Record<string, string> = {
   nuevo: "Cliente nuevo",
   al_dia: "Al día",
   moroso: "Moroso",
-  extrajudicial: "Extrajudicial",
+  extrajudicial: "Judicial",
 };
 
 export default function FormNuevoPrestamo({
@@ -125,7 +125,7 @@ export default function FormNuevoPrestamo({
             <div className="alerta error" role="alert" data-testid="rechazo-documento">
               <b>{tipo === "CE" ? "Carné de extranjería" : "Pasaporte"} rechazado.</b> El negocio solo presta a <b>nacionales
               (peruanos) con DNI vigente</b> y no fallecido, verificado en el padrón RENIEC, para que el nombre sea exacto en un
-              eventual proceso extrajudicial. No se atiende con carné de extranjería, pasaporte ni a extranjeros no domiciliados.
+              eventual proceso judicial. No se atiende con carné de extranjería, pasaporte ni a extranjeros no domiciliados.
               <div style={{ marginTop: 6 }}>Para continuar, seleccione «DNI (peruano)».</div>
             </div>
           )}
@@ -141,7 +141,7 @@ export default function FormNuevoPrestamo({
                 </label>
                 <div className="nombre-dni" data-testid="nombre-reniec">{persona.nombreCompleto}</div>
                 <small>
-                  El nombre se copia exacto de la fuente (tildes, Ñ y espacios) para que sea válido en un proceso extrajudicial.
+                  El nombre se copia exacto de la fuente (tildes, Ñ y espacios) para que sea válido en un proceso judicial.
                   {!enLinea && <> Nacimiento: {persona.nacimiento ? formatoFecha(persona.nacimiento) : "—"} · Caducidad del DNI: {persona.caducidad ? formatoFecha(persona.caducidad) : "no caduca"}.</>}
                 </small>
               </div>

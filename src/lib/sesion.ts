@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { db } from "./db";
 import { esFechaValida, hoyLima, type Fecha } from "./fechas";
 import { listarUsuarios, type Usuario } from "./repositorio";
-import { asegurarCajaSimulada, cajaDelDia, cajaPendiente, type Caja } from "./caja";
+import { asegurarCajaSimulada, cajaDelDia, cerrarCajasAlCambiarFecha, OBS_CIERRE_AUTO, type Caja } from "./caja";
 import { COOKIE_SESION, leerToken } from "./auth";
 
 export const COOKIE_FECHA = "fecha_simulada";
@@ -34,16 +34,19 @@ export async function leerSesion(): Promise<Sesion | null> {
   const simulada = esFechaValida(sim) && sim !== hoyReal;
   const hoy = simulada ? sim! : hoyReal;
   let caja: Caja | null = null;
-  let pendiente: Caja | null = null;
   if (usuario.agencia_id) {
+    // Cierra automáticamente cajas abiertas de otras fechas para evitar bloqueos al cambiar de día.
+    await cerrarCajasAlCambiarFecha(sql, usuario.agencia_id, hoy);
     if (simulada) {
-      // En modo fecha simulada se autoabre la caja del día simulado para operar sin bloqueos.
       caja = await asegurarCajaSimulada(sql, { agenciaId: usuario.agencia_id, usuarioId: usuario.id, fecha: hoy });
     } else {
-      [caja, pendiente] = await Promise.all([cajaDelDia(sql, usuario.agencia_id, hoy), cajaPendiente(sql, usuario.agencia_id, hoy)]);
+      caja = await cajaDelDia(sql, usuario.agencia_id, hoy);
+      if (caja?.estado === "cerrada" && caja.observacion === OBS_CIERRE_AUTO) {
+        caja = await asegurarCajaSimulada(sql, { agenciaId: usuario.agencia_id, usuarioId: usuario.id, fecha: hoy });
+      }
     }
   }
-  return { usuario, hoy, hoyReal, simulada, caja, cajaPendiente: pendiente, cajaAbierta: caja?.estado === "abierta" };
+  return { usuario, hoy, hoyReal, simulada, caja, cajaPendiente: null, cajaAbierta: caja?.estado === "abierta" };
 }
 
 /** Exige login (redirige a /login). */

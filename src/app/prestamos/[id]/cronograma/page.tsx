@@ -76,7 +76,7 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
           Puede pagar en cualquiera de nuestras agencias (Chimbote, Trujillo, Chiclayo, Piura y Tumbes) en efectivo, Yape o
           transferencia, antes o el mismo día del vencimiento. Pasada la fecha, la cuota genera una mora de {MORA_DIARIA * 100} % diario
           sobre la deuda atrasada y el cliente queda como moroso (no podrá acceder a nuevos préstamos). Puede adelantar cuotas;
-          no hay refinanciamiento. Con un año de morosidad sin ningún abono la deuda pasa a cobranza extrajudicial.
+          no hay refinanciamiento. Con un año de morosidad sin ningún abono la deuda pasa a proceso judicial.
         </p>
         <div className="firma">
           <div>{p.cliente.nombre}<br />DNI {p.cliente.dni}</div>

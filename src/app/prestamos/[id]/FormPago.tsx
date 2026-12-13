@@ -36,7 +36,7 @@ export default function FormPago(props: {
 
   if (ev.estado === "pagado") return <div className="alerta ok">Préstamo cancelado. No tiene deuda pendiente.</div>;
   if (ev.estado === "extrajudicial")
-    return <div className="alerta error">En Extrajudicial: la agencia no recibe pagos, la cobranza es de la firma de abogados.</div>;
+    return <div className="alerta error">En Proceso judicial: la agencia no recibe pagos, la cobranza es de la firma de abogados.</div>;
 
   const pendientes = ev.cuotas.filter((c) => c.pendiente > 0);
   const atajos: [string, number][] = [];
@@ -49,6 +49,7 @@ export default function FormPago(props: {
   atajos.push(["Cancelar todo", ev.totalCancelar]);
 
   const maxDeuda = (ev.totalCancelar / 100).toFixed(2);
+  const maxEfectivo = (Math.floor(ev.totalCancelar / 10) / 10).toFixed(1);
   const esEfectivo = medio === "efectivo";
 
   return (
@@ -60,7 +61,12 @@ export default function FormPago(props: {
       </p>
       <div className="fila" style={{ marginBottom: 8 }}>
         {atajos.map(([t, v]) => (
-          <button key={t} type="button" className="sec chico" onClick={() => setMonto((v / 100).toFixed(2))}>
+          <button
+            key={t}
+            type="button"
+            className="sec chico"
+            onClick={() => setMonto(esEfectivo && v % 10 === 0 ? (v / 100).toFixed(1) : (v / 100).toFixed(2))}
+          >
             {t}: {soles(v)}
           </button>
         ))}
@@ -72,15 +78,19 @@ export default function FormPago(props: {
             id="monto-pago"
             name="monto"
             type="number"
-            step={esEfectivo ? "0.10" : "0.01"}
-            min={esEfectivo ? "0.10" : "0.01"}
-            max={maxDeuda}
+            step={esEfectivo ? "0.1" : "0.01"}
+            min={esEfectivo ? "0.1" : "0.01"}
+            max={esEfectivo ? maxEfectivo : maxDeuda}
+            placeholder={esEfectivo ? "0.0" : "0.00"}
             required
             value={monto}
             onChange={(e) => setMonto(e.target.value)}
           />
           <small>
-            Máx. {soles(ev.totalCancelar)} · {esEfectivo ? "En efectivo solo múltiplos de S/ 0.10." : "Permite 2 decimales exactos (S/ 0.01)."}
+            Máx. {soles(ev.totalCancelar)} ·{" "}
+            {esEfectivo
+              ? "Efectivo: 1 decimal (múltiplos de S/ 0.10)."
+              : `${medio === "yape" ? "Yape" : "Transferencia"}: 2 decimales (S/ 0.01).`}
           </small>
         </div>
         <div className="campo">

@@ -99,7 +99,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
               <div className="v">{soles(k.moraPendiente)}</div>
               <div className="s">
                 Por cobrar a morosos · cobrada este mes <b>{soles(k.moraCobradaMes)}</b>
-                {k.extrajudiciales > 0 && <> · {k.extrajudiciales} en extrajudicial</>}
+                {k.extrajudiciales > 0 && <> · {k.extrajudiciales} en proceso judicial</>}
               </div>
             </div>
           </section>
@@ -117,7 +117,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
                   { nombre: "Vence esta semana", valor: dist.verde, color: COLOR.verde },
                   { nombre: "Vence hoy", valor: dist.amarillo, color: COLOR.amarillo },
                   { nombre: "Moroso", valor: dist.moroso, color: COLOR.rojo },
-                  { nombre: "Extrajudicial", valor: dist.extrajudicial, color: COLOR.morado },
+                  { nombre: "Judicial", valor: dist.extrajudicial, color: COLOR.morado },
                   { nombre: "Pagado", valor: dist.pagado, color: COLOR.negro },
                 ]}
               />
@@ -149,7 +149,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
             <p className="subtitulo" style={{ fontSize: 13 }}>
               {buscando
                 ? `Búsqueda en la cartera de la agencia ${s.usuario.agencia} (todos los estados). Para cobrar un préstamo de otra agencia use Consulta.`
-                : `Vista inicial: vigentes con cuota en ${nombreMes(s.hoy)} y morosos. Pagados y extrajudiciales aparecen al buscar.`}
+                : `Vista inicial: vigentes con cuota en ${nombreMes(s.hoy)} y morosos. Pagados y judiciales aparecen al buscar.`}
             </p>
           </div>
         </div>
@@ -165,7 +165,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
               <option value="vigente">Vigente</option>
               <option value="moroso">Moroso</option>
               <option value="pagado">Pagado</option>
-              <option value="extrajudicial">Extrajudicial</option>
+              <option value="extrajudicial">Judicial</option>
             </select>
           </div>
           <button type="submit">Buscar</button>
@@ -176,7 +176,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
         <TablaPrestamos lista={lista} hoy={s.hoy} />
         <p className="muted" style={{ marginBottom: 0, fontSize: 13 }}>
           Mostrando {lista.length} préstamo(s).
-          {!buscando && ocultos > 0 && ` Hay ${ocultos} préstamo(s) más de esta agencia (pagados, extrajudiciales o de otros meses): use la búsqueda para verlos.`}
+          {!buscando && ocultos > 0 && ` Hay ${ocultos} préstamo(s) más de esta agencia (pagados, judiciales o de otros meses): use la búsqueda para verlos.`}
         </p>
       </div>
     </>
