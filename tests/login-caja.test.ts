@@ -257,7 +257,37 @@ describe("Mercado Pago: referencia del pago", () => {
     expect(deReferencia("PCN-P12-A2-U5-M17250; drop")).toBeNull();
   });
 
-  it("MP_SANDBOX explícito manda; vacío deja la detección automática", async () => {
+  it("la cuenta decide el modo: una cuenta real nunca usa Sandbox", async () => {
+    const { decidirModo } = await import("@/lib/mercadopago");
+    const real = { id: 1, prueba: false }, prueba = { id: 2, prueba: true };
+    expect(decidirModo("APP_USR-x", real, null).sandbox).toBe(false);
+    expect(decidirModo("APP_USR-x", real, true)).toMatchObject({ sandbox: false, motivo: "cuenta real (se ignora MP_SANDBOX=true)" });
+    expect(decidirModo("APP_USR-x", prueba, null).sandbox).toBe(true);
+    expect(decidirModo("APP_USR-x", prueba, false).sandbox).toBe(true);
+    expect(decidirModo("TEST-x", null, null).sandbox).toBe(true);
+    // Solo sin poder consultar la cuenta se usa MP_SANDBOX; por defecto, producción.
+    expect(decidirModo("APP_USR-x", null, true).sandbox).toBe(true);
+    expect(decidirModo("APP_USR-x", null, null).sandbox).toBe(false);
+  });
+
+  it("firma del webhook: sin secreto se acepta; con secreto exige x-signature válida", async () => {
+    const { firmaWebhookValida } = await import("@/lib/mercadopago");
+    const { createHmac } = await import("node:crypto");
+    const antes = process.env.MP_WEBHOOK_SECRET;
+    try {
+      delete process.env.MP_WEBHOOK_SECRET;
+      expect(await firmaWebhookValida(new Headers(), "123")).toBe(true);
+      process.env.MP_WEBHOOK_SECRET = "secreto-de-prueba";
+      const v1 = createHmac("sha256", "secreto-de-prueba").update("id:123;request-id:req-1;ts:1700;").digest("hex");
+      expect(await firmaWebhookValida(new Headers({ "x-signature": `ts=1700,v1=${v1}`, "x-request-id": "req-1" }), "123")).toBe(true);
+      expect(await firmaWebhookValida(new Headers({ "x-signature": `ts=1700,v1=${v1}`, "x-request-id": "otro" }), "123")).toBe(false);
+      expect(await firmaWebhookValida(new Headers(), "123")).toBe(false);
+    } finally {
+      if (antes === undefined) delete process.env.MP_WEBHOOK_SECRET; else process.env.MP_WEBHOOK_SECRET = antes;
+    }
+  });
+
+  it("MP_SANDBOX se interpreta como true/false o vacío", async () => {
     const { modoSandboxExplicito } = await import("@/lib/mercadopago");
     expect(modoSandboxExplicito("true")).toBe(true);
     expect(modoSandboxExplicito(" 1 ")).toBe(true);

@@ -1,11 +1,6 @@
 "use client";
 
-import { initMercadoPago, Wallet } from "@mercadopago/sdk-react";
 import { useState, type FormEvent } from "react";
-
-const PUBLIC_KEY = process.env.NEXT_PUBLIC_MP_PUBLIC_KEY;
-// La Public Key es pública por diseño (solo identifica la cuenta en el navegador); el Access Token queda en el servidor.
-if (typeof window !== "undefined" && PUBLIC_KEY) initMercadoPago(PUBLIC_KEY, { locale: "es-PE" });
 
 export default function PagoMercadoPago() {
   const [monto, setMonto] = useState("1.00");
@@ -34,8 +29,6 @@ export default function PagoMercadoPago() {
     }
   }
 
-  if (!PUBLIC_KEY) return <div className="alerta error">Falta NEXT_PUBLIC_MP_PUBLIC_KEY en la configuración.</div>;
-
   return (
     <div className="panel" style={{ maxWidth: 460 }}>
       <form onSubmit={crear}>
@@ -49,13 +42,15 @@ export default function PagoMercadoPago() {
         <div data-testid="mp-preferencia" style={{ marginTop: 12 }}>
           <p className="mini">Preferencia creada: <code>{preferencia.id}</code></p>
           {preferencia.sandbox ? (
-            <>
-              <p className="mini" data-testid="mp-sandbox"><b>Modo prueba (Sandbox):</b> no se cobra dinero real.</p>
-              <a className="boton" href={preferencia.initPoint} data-testid="mp-init-point">Pagar con Mercado Pago (prueba)</a>
-            </>
+            <p className="mini" data-testid="mp-sandbox"><b>Modo prueba (Sandbox):</b> no se cobra dinero real.</p>
           ) : (
-            <Wallet initialization={{ preferenceId: preferencia.id, redirectMode: "self" }} />
+            <div className="alerta warn" data-testid="mp-misma-cuenta">
+              Pague como invitado o con otra cuenta de Mercado Pago, nunca con la cuenta que cobra.
+            </div>
           )}
+          <a className="boton" href={preferencia.initPoint} data-testid="mp-init-point" data-modo={preferencia.sandbox ? "sandbox" : "produccion"}>
+            {preferencia.sandbox ? "Pagar con Mercado Pago (prueba)" : "Pagar con Mercado Pago"}
+          </a>
         </div>
       )}
     </div>

@@ -1,13 +1,9 @@
 "use client";
 
-import { initMercadoPago, Wallet } from "@mercadopago/sdk-react";
 import { useEffect, useState } from "react";
 import { aCentimos, MP_MONTO_MINIMO, soles } from "@/lib/negocio";
 
-const PUBLIC_KEY = process.env.NEXT_PUBLIC_MP_PUBLIC_KEY;
-if (typeof window !== "undefined" && PUBLIC_KEY) initMercadoPago(PUBLIC_KEY, { locale: "es-PE" });
-
-/** Crea la preferencia del préstamo en el servidor y muestra el botón oficial (Wallet) que lleva al checkout seguro. */
+/** Crea la preferencia del préstamo en el servidor y abre el checkout de Mercado Pago (init_point; sandbox_init_point con cuenta de prueba). */
 export default function BotonMercadoPago({ prestamoId, monto, habilitado }: { prestamoId: number; monto: string; habilitado: boolean }) {
   const [preferencia, setPreferencia] = useState<{ id: string; monto: string; initPoint?: string; sandbox?: boolean } | null>(null);
   const [error, setError] = useState("");
@@ -17,8 +13,6 @@ export default function BotonMercadoPago({ prestamoId, monto, habilitado }: { pr
   useEffect(() => { if (preferencia && preferencia.monto !== monto) setPreferencia(null); }, [monto, preferencia]);
 
   const bajoMinimo = monto.trim() !== "" && aCentimos(monto) < MP_MONTO_MINIMO;
-
-  if (!PUBLIC_KEY) return <div className="alerta error">Mercado Pago no está configurado (falta NEXT_PUBLIC_MP_PUBLIC_KEY).</div>;
 
   async function crear() {
     setError("");
@@ -49,26 +43,18 @@ export default function BotonMercadoPago({ prestamoId, monto, habilitado }: { pr
             registra solo y se abre el comprobante.
           </p>
           {preferencia.sandbox ? (
-            // El botón Wallet abre el checkout de producción: en Sandbox se va directo al sandbox_init_point.
-            <>
-              <p className="mini" data-testid="mp-sandbox" style={{ margin: "4px 0" }}>
-                <b>Modo prueba (Sandbox):</b> no se cobra dinero real; pague con una tarjeta de prueba y un usuario comprador de prueba.
-              </p>
-              <a className="boton" href={preferencia.initPoint} data-testid="mp-init-point">Pagar con Mercado Pago (prueba)</a>
-            </>
-          ) : (
-            <>
-              <p className="mini" data-testid="mp-misma-cuenta" style={{ margin: "4px 0" }}>
-                El cliente debe pagar con <b>su</b> cuenta o como invitado: Mercado Pago deshabilita «Pagar» si se ingresa con la misma cuenta que cobra.
-              </p>
-              <Wallet initialization={{ preferenceId: preferencia.id, redirectMode: "self" }} />
-            </>
-          )}
-          {!preferencia.sandbox && preferencia.initPoint && (
-            <p className="mini" style={{ textAlign: "center", margin: "4px 0" }}>
-              ¿No aparece el botón? <a href={preferencia.initPoint} data-testid="mp-init-point">Abrir el checkout de Mercado Pago</a>
+            <p className="mini" data-testid="mp-sandbox" style={{ margin: "4px 0" }}>
+              <b>Modo prueba (Sandbox):</b> no se cobra dinero real; pague con un usuario comprador de prueba y una tarjeta de prueba.
             </p>
+          ) : (
+            <div className="alerta warn" data-testid="mp-misma-cuenta" style={{ margin: "4px 0" }}>
+              Pague <b>como invitado</b> (sin iniciar sesión en Mercado Pago) <b>o con otra cuenta</b> de Mercado Pago.
+              <b> Nunca con la cuenta que cobra</b>: Mercado Pago no permite pagarse a sí mismo y deja «Pagar» deshabilitado.
+            </div>
           )}
+          <a className="boton" href={preferencia.initPoint} data-testid="mp-init-point" data-modo={preferencia.sandbox ? "sandbox" : "produccion"}>
+            {preferencia.sandbox ? "Pagar con Mercado Pago (prueba)" : "Pagar con Mercado Pago"}
+          </a>
         </>
       ) : (
         <>

@@ -24,6 +24,12 @@ export async function GET(request: Request) {
     return destino({ mp });
   }
 
+  // Si el webhook ya lo registró, se muestra el comprobante sin volver a validar caja ni sesión de cobro.
+  if (/^\d{1,20}$/.test(paymentId)) {
+    const [ya] = await db()`select id from pagos where medio = 'mercadopago' and nro_operacion = ${paymentId} and prestamo_id = ${prestamoId}`;
+    if (ya) return Response.redirect(new URL(`/comprobantes/${ya.id}?nuevo=1&mp=aprobado`, url.origin), 303);
+  }
+
   const s = await leerSesion();
   if (!s) return Response.redirect(new URL("/login", url.origin), 303);
   if (!s.usuario.agencia_id || !s.caja || !s.cajaAbierta)

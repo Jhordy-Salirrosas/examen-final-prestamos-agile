@@ -4,49 +4,87 @@ import type { Fecha } from "./fechas";
 import { ErrorNegocio, registrarPago, type Q } from "./repositorio";
 
 /**
- * ¿Credenciales de prueba (Sandbox)? En orden:
- * 1. MP_SANDBOX explícito ("true"/"1" o "false"/"0") manda.
- * 2. Access Token "TEST-" (credenciales de prueba antiguas).
- * 3. Si no, se pregunta a Mercado Pago por la cuenta dueña del token: los usuarios de prueba
- *    (cuyas credenciales empiezan con "APP_USR-") traen la etiqueta "test_user". Se cachea por proceso.
+ * Modo de cobro según la CUENTA dueña del Access Token (nunca se fuerza Sandbox con una cuenta real):
+ * - Token "TEST-" o cuenta de prueba (etiqueta "test_user", credenciales "APP_USR-" de un usuario de prueba) → Sandbox.
+ * - Cuenta real → producción (init_point), aunque MP_SANDBOX diga otra cosa.
+ * MP_SANDBOX solo se usa si no se pudo consultar la cuenta. Se cachea por proceso y token.
  */
-type Deteccion = { sandbox: boolean; motivo: string };
-let cacheSandbox: { token: string; valor: Promise<Deteccion> } | null = null;
+export type Cuenta = { id: number; prueba: boolean };
+type Deteccion = { sandbox: boolean; motivo: string; cuentaId?: number };
+let cacheCuenta: { token: string; valor: Promise<Cuenta> } | null = null;
 const tokenMP = () => (process.env.MP_ACCESS_TOKEN ?? "").trim();
+const publicKeyMP = () => (process.env.NEXT_PUBLIC_MP_PUBLIC_KEY ?? "").trim();
 export function modoSandboxExplicito(valor = process.env.MP_SANDBOX): boolean | null {
   const v = (valor ?? "").trim().toLowerCase();
   if (["true", "1", "si", "sí", "yes"].includes(v)) return true;
   if (["false", "0", "no"].includes(v)) return false;
   return null;
 }
-export async function detectarSandbox(): Promise<Deteccion> {
-  const explicito = modoSandboxExplicito();
-  if (explicito !== null) return { sandbox: explicito, motivo: `MP_SANDBOX=${explicito}` };
+
+/** Cuenta dueña del Access Token (id y si es usuario de prueba). */
+export function cuentaMP(): Promise<Cuenta> {
   const token = tokenMP();
-  if (token.startsWith("TEST-")) return { sandbox: true, motivo: "token TEST-" };
-  if (!token) return { sandbox: false, motivo: "sin token" };
-  if (cacheSandbox?.token !== token) {
+  if (!token) return Promise.reject(new Error("falta MP_ACCESS_TOKEN"));
+  if (cacheCuenta?.token !== token) {
     const valor = fetch("https://api.mercadopago.com/users/me", {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(8000),
       cache: "no-store",
     }).then(async (r) => {
       if (!r.ok) throw new Error(`users/me HTTP ${r.status}`);
-      const u = (await r.json()) as { tags?: unknown };
-      const test = Array.isArray(u.tags) && u.tags.includes("test_user");
-      return { sandbox: test, motivo: test ? "cuenta de prueba (test_user)" : "cuenta real" };
+      const u = (await r.json()) as { id?: number; tags?: unknown };
+      return { id: Number(u.id), prueba: Array.isArray(u.tags) && u.tags.includes("test_user") };
     });
     // Si la consulta falla no se cachea: se reintenta en la siguiente preferencia.
-    valor.catch(() => { if (cacheSandbox?.valor === valor) cacheSandbox = null; });
-    cacheSandbox = { token, valor };
+    valor.catch(() => { if (cacheCuenta?.valor === valor) cacheCuenta = null; });
+    cacheCuenta = { token, valor };
   }
-  return cacheSandbox.valor.catch((e) => {
-    const motivo = `no se pudo consultar la cuenta (${(e as Error)?.message ?? e})`;
-    console.error("Mercado Pago: detección de Sandbox", motivo);
-    return { sandbox: false, motivo };
-  });
+  return cacheCuenta.valor;
+}
+
+/** Decide el modo con la cuenta y la variable explícita (separado para poder probarlo). */
+export function decidirModo(token: string, cuenta: Cuenta | null, explicito: boolean | null): Deteccion {
+  if (token.startsWith("TEST-")) return { sandbox: true, motivo: "token TEST- (credenciales de prueba)" };
+  if (cuenta?.prueba) return { sandbox: true, motivo: "cuenta de prueba (test_user)", cuentaId: cuenta.id };
+  if (cuenta) return { sandbox: false, motivo: explicito ? "cuenta real (se ignora MP_SANDBOX=true)" : "cuenta real", cuentaId: cuenta.id };
+  if (explicito !== null) return { sandbox: explicito, motivo: `sin consulta de cuenta: MP_SANDBOX=${explicito}` };
+  return { sandbox: false, motivo: "sin consulta de cuenta: producción" };
+}
+
+export async function detectarSandbox(): Promise<Deteccion> {
+  const token = tokenMP();
+  if (!token) return { sandbox: false, motivo: "sin token" };
+  let cuenta: Cuenta | null = null;
+  if (!token.startsWith("TEST-")) {
+    try { cuenta = await cuentaMP(); } catch (e) { console.error("Mercado Pago: no se pudo consultar la cuenta", (e as Error)?.message); }
+  }
+  return decidirModo(token, cuenta, modoSandboxExplicito());
 }
 export const esSandbox = async () => (await detectarSandbox()).sandbox;
+
+/**
+ * ¿La Public Key es de la misma cuenta/app que el Access Token? Se consulta la preferencia recién creada
+ * (con el token) usando la Public Key, como hace el botón oficial: si son de cuentas distintas Mercado Pago no la encuentra.
+ * Devuelve true/false, o null si no se pudo consultar (red). Se cachea el resultado positivo.
+ */
+let pkVerificada = "";
+export async function publicKeyCoincide(preferenciaId: string): Promise<boolean | null> {
+  const pk = publicKeyMP();
+  if (!pk) return false;
+  const clave = `${pk}|${tokenMP()}`;
+  if (pkVerificada === clave) return true;
+  try {
+    const r = await fetch(`https://api.mercadopago.com/bricks/preferences/${encodeURIComponent(preferenciaId)}?public_key=${encodeURIComponent(pk)}`, {
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    if (r.ok) { pkVerificada = clave; return true; }
+    if (r.status >= 400 && r.status < 500) return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 function cliente() {
   const accessToken = tokenMP();
@@ -72,6 +110,7 @@ export async function crearPreferencia(d: {
     ? { prestamo_id: d.referencia.prestamoId, agencia_id: d.referencia.agenciaId, usuario_id: d.referencia.usuarioId, monto: d.referencia.monto / 100 }
     : undefined;
   const sep = d.volver.includes("?") ? "&" : "?";
+  const https = d.volver.startsWith("https://");
   const p = await new Preference(cliente()).create({
     body: {
       items: [{ id: d.referencia ? `prestamo-${d.referencia.prestamoId}` : "pago", title: d.titulo.slice(0, 120), quantity: 1, unit_price: d.monto / 100, currency_id: "PEN" }],
@@ -79,11 +118,16 @@ export async function crearPreferencia(d: {
       metadata,
       back_urls: { success: `${d.volver}${sep}estado=aprobado`, pending: `${d.volver}${sep}estado=pendiente`, failure: `${d.volver}${sep}estado=rechazado` },
       // Vuelve solo a la app al aprobarse. Mercado Pago lo rechaza con back_urls http (localhost): ahí se vuelve con «Volver al sitio».
-      ...(d.volver.startsWith("https://") ? { auto_return: "approved" } : {}),
+      ...(https ? { auto_return: "approved" } : {}),
+      // Webhook: registra el pago aprobado aunque el cliente no vuelva a la app (Mercado Pago exige https).
+      ...(https ? { notification_url: `${new URL(d.volver).origin}/api/mercadopago/webhook?source_news=webhooks` } : {}),
     },
   });
-  const { sandbox, motivo } = await detectarSandbox();
-  return { id: p.id!, initPoint: (sandbox ? p.sandbox_init_point : p.init_point) ?? p.init_point, sandbox, modo: motivo };
+  const [{ sandbox, motivo }, pkOk] = await Promise.all([detectarSandbox(), publicKeyCoincide(p.id!)]);
+  if (pkOk === false)
+    throw new ErrorNegocio(["Configuración de Mercado Pago inválida: la Public Key (NEXT_PUBLIC_MP_PUBLIC_KEY) no es de la misma cuenta/aplicación que el Access Token (MP_ACCESS_TOKEN). Copie ambas de la misma aplicación y haga Redeploy."]);
+  const initPoint = sandbox ? p.sandbox_init_point ?? p.init_point : p.init_point;
+  return { id: p.id!, initPoint, sandbox, modo: motivo, publicKeyCoincide: pkOk };
 }
 
 /**
@@ -137,4 +181,50 @@ export async function registrarPagoMercadoPago(
     if (otro) return Number(otro);
     throw e;
   }
+}
+
+/**
+ * Webhook: Mercado Pago avisa un pago. Se consulta el pago con la API (no se confía en el aviso) y, si está aprobado
+ * y es de un préstamo, se registra en la caja abierta de la agencia que lo inició, con el asesor de la referencia.
+ * Devuelve qué pasó; el retorno (back_url) y el webhook comparten la deduplicación por payment_id.
+ */
+export async function procesarAvisoPago(sql: Q, paymentId: string): Promise<{ estado: string; pagoId?: number }> {
+  if (!/^\d{1,20}$/.test(paymentId)) return { estado: "id no válido" };
+  const previo = (await sql`select id from pagos where medio = 'mercadopago' and nro_operacion = ${paymentId}`)[0]?.id;
+  if (previo) return { estado: "ya registrado", pagoId: Number(previo) };
+  let pago: Awaited<ReturnType<Payment["get"]>>;
+  try {
+    pago = await new Payment(cliente()).get({ id: paymentId });
+  } catch (e) {
+    const m = (e as { message?: string })?.message ?? "";
+    if (/not found/i.test(m)) return { estado: "pago no encontrado" };
+    throw e; // error transitorio: Mercado Pago reintenta el aviso
+  }
+  if (pago.status !== "approved") return { estado: `pago ${pago.status}` };
+  const ref = deReferencia(pago.external_reference);
+  if (!ref) return { estado: "sin préstamo (pago libre)" };
+  const [caja] = await sql`select id, fecha from cajas where agencia_id = ${ref.agenciaId} and estado = 'abierta' order by fecha desc limit 1`;
+  if (!caja) return { estado: "caja cerrada: se registrará al volver a la app o al reintentar" };
+  const pagoId = await registrarPagoMercadoPago(
+    sql,
+    paymentId,
+    { prestamoId: ref.prestamoId, agenciaId: ref.agenciaId, usuarioId: ref.usuarioId, cajaId: Number(caja.id) },
+    String(caja.fecha),
+  );
+  return { estado: "registrado", pagoId };
+}
+
+/**
+ * Firma del webhook (x-signature: "ts=…,v1=…"), solo si se configuró MP_WEBHOOK_SECRET.
+ * Sin secreto no se rechaza: el pago igual se verifica contra la API antes de registrarse.
+ */
+export async function firmaWebhookValida(headers: Headers, dataId: string): Promise<boolean> {
+  const secreto = (process.env.MP_WEBHOOK_SECRET ?? "").trim();
+  if (!secreto) return true;
+  const partes = Object.fromEntries((headers.get("x-signature") ?? "").split(",").map((p) => p.trim().split("=") as [string, string]));
+  if (!partes.ts || !partes.v1) return false;
+  const manifiesto = `id:${dataId.toLowerCase()};request-id:${headers.get("x-request-id") ?? ""};ts:${partes.ts};`;
+  const { createHmac, timingSafeEqual } = await import("node:crypto");
+  const esperado = createHmac("sha256", secreto).update(manifiesto).digest("hex");
+  return esperado.length === partes.v1.length && timingSafeEqual(Buffer.from(esperado), Buffer.from(partes.v1));
 }
