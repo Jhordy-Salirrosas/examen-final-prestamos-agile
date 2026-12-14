@@ -48,7 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </header>
             <div className={`aviso-fecha ${s.simulada ? "" : "real"}`}>
               {s.simulada
-                ? `⏱ FECHA SIMULADA: ${formatoFechaLarga(s.hoy)} (${formatoFecha(s.hoy)}). Los vencimientos, los estados y la caja se calculan a esta fecha${!esGerente && s.cajaAbierta ? " · caja del día simulado abierta automáticamente para pruebas" : ""} (fecha real: ${formatoFecha(s.hoyReal)}).`
+                ? `⏱ FECHA SIMULADA: ${formatoFechaLarga(s.hoy)} (${formatoFecha(s.hoy)}). Solo afecta a su sesión (los demás usuarios siguen en su propia fecha); los vencimientos, los estados y la caja se calculan a esta fecha${!esGerente && s.cajaAbierta ? " · caja del día simulado abierta automáticamente para pruebas" : ""} (fecha real: ${formatoFecha(s.hoyReal)}).`
                 : `Fecha actual: ${formatoFecha(s.hoy)} · Usuario: ${s.usuario.nombre}${s.usuario.agencia ? ` — Agencia ${s.usuario.agencia}` : " — gerencia (solo lectura)"}`}
             </div>
             <main>{children}</main>

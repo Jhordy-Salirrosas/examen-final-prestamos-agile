@@ -9,6 +9,7 @@ import FiltroAgencia from "../componentes/FiltroAgencia";
 import { BarrasAgrupadas, BarrasApiladas, fmtSoles } from "../componentes/graficos";
 import { COLOR } from "../componentes/colores";
 import BotonImprimir from "../componentes/BotonImprimir";
+import BotonCsv from "../componentes/BotonCsv";
 
 export default async function PanelGerente({ searchParams }: { searchParams: Promise<{ reinicio?: string }> }) {
   const sp = await searchParams;
@@ -160,7 +161,17 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
 
       <div>
         <div className="panel">
-          <h2>Clientes en cobranza extrajudicial (para la firma de abogados){nombreFiltro && ` · ${nombreFiltro}`}</h2>
+          <div className="encabezado" style={{ marginBottom: 6 }}>
+            <h2 style={{ margin: 0 }}>Clientes en cobranza extrajudicial (para la firma de abogados){nombreFiltro && ` · ${nombreFiltro}`}</h2>
+            <BotonCsv
+              archivo={`extrajudiciales-${s.hoy}.csv`}
+              columnas={["Código", "Cliente", "DNI", "Teléfono", "Agencia", "Extrajudicial desde", "Capital pendiente", "Interés pendiente", "Deuda total"]}
+              filas={extra.map((p) => [
+                p.codigo, p.cliente.nombre, p.cliente.dni, p.cliente.telefono ?? "", p.agencia, formatoFecha(p.ev.extrajudicialDesde!),
+                (p.ev.capitalPendiente / 100).toFixed(2), (p.ev.interesPendiente / 100).toFixed(2), (p.ev.totalCancelar / 100).toFixed(2),
+              ])}
+            />
+          </div>
           <div className="tabla-marco"><div className="tabla-scroll">
             <table>
               <thead><tr><th className="col-cliente">Cliente</th><th>DNI</th><th>Agencia</th><th>Extrajudicial desde</th><th className="num">Deuda total</th></tr></thead>
@@ -168,7 +179,7 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
                 {extra.map((p) => (
                   <tr key={p.id} className="c-morado">
                     <td><Link href={`/prestamos/${p.id}`}><b>{p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>{p.codigo}</span></td>
-                    <td>{p.cliente.dni}</td><td>{p.agencia}</td><td>{formatoFecha(p.ev.extrajudicialDesde!)}</td>
+                    <td>{p.cliente.dni}{p.cliente.telefono && <span className="mini" style={{ display: "block" }}>Tel. {p.cliente.telefono}</span>}</td><td>{p.agencia}</td><td>{formatoFecha(p.ev.extrajudicialDesde!)}</td>
                     <td className="num"><b>{soles(p.ev.totalCancelar)}</b><span className="desglose" style={{ display: "block" }}>Cap. {soles(p.ev.capitalPendiente)} · Int. {soles(p.ev.interesPendiente)}</span></td>
                   </tr>
                 ))}

@@ -25,7 +25,7 @@ const ESTADO_CLIENTE: Record<string, string> = {
   nuevo: "Cliente nuevo",
   al_dia: "Al día",
   moroso: "Moroso",
-  extrajudicial: "Judicial",
+  extrajudicial: "En cobranza extrajudicial",
 };
 
 export default function FormNuevoPrestamo({
@@ -72,6 +72,10 @@ export default function FormNuevoPrestamo({
 
   const persona = consulta?.persona;
   const cupo = consulta?.cliente?.cupoDisponible;
+  // El monto máximo es el cupo real del cliente (tope de S/ 10 000 sumando todas las agencias).
+  const maxMonto = cupo !== undefined ? Math.min(10000, cupo / 100) : 10000;
+  const excedeCupo = cupo !== undefined && monto.trim() !== "" && Number(monto) > maxMonto;
+  const sinCupo = cupo !== undefined && cupo <= 0;
   const enLinea = consulta?.fuente === "reniec";
   // Validación previa (el servidor vuelve a validar): edad 18–80 y DNI vigente según el DNI físico.
   const avisosDni: string[] = [];
@@ -223,8 +227,10 @@ export default function FormNuevoPrestamo({
           <div className="fila">
             <div className="campo">
               <label htmlFor="monto">Monto (S/)</label>
-              <input id="monto" name="monto" type="number" step="0.01" min="1" max="10000" required value={monto} onChange={(e) => setMonto(e.target.value)} />
-              <small>Máx. S/ 10 000{cupo !== undefined ? ` · cupo del cliente: ${soles(cupo)}` : ""}</small>
+              <input id="monto" name="monto" type="number" step="0.01" min="1" max={maxMonto} required value={monto} onChange={(e) => { if (!/\.\d{3,}$/.test(e.target.value)) setMonto(e.target.value); }} />
+              <small>Máx. {cupo !== undefined ? `${soles(Math.min(1_000_000, cupo))} (cupo del cliente)` : "S/ 10 000"}</small>
+              {sinCupo && <div className="alerta error" role="alert" data-testid="sin-cupo">El cliente no tiene cupo: ya suma S/ 10 000 de capital vigente entre todas las agencias.</div>}
+              {excedeCupo && !sinCupo && <div className="alerta error" role="alert" data-testid="excede-cupo">El monto supera el cupo disponible del cliente ({soles(cupo!)}).</div>}
             </div>
             <div className="campo">
               <label htmlFor="plazo">Plazo (meses)</label>
@@ -252,7 +258,7 @@ export default function FormNuevoPrestamo({
             </div>
           )}
           {dniEnviado === dni && <Errores errores={estado.errores} />}
-          <button type="submit" disabled={enviando || !docAceptado || !persona || !consulta?.ok || avisosDni.length > 0}>
+          <button type="submit" disabled={enviando || !docAceptado || !persona || !consulta?.ok || avisosDni.length > 0 || sinCupo || excedeCupo}>
             {enviando ? "Registrando…" : "Registrar préstamo y generar cronograma"}
           </button>
         </div>

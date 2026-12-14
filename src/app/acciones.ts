@@ -190,7 +190,7 @@ export async function consultarDni(documento: string, forzarRespaldo = false, ti
     }
   }
   if (resumen.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo.");
-  if (resumen.estado === "extrajudicial") errores.push("El cliente está en Proceso judicial: no puede recibir otro préstamo.");
+  if (resumen.estado === "extrajudicial") errores.push("El cliente está en cobranza EXTRAJUDICIAL: no puede recibir otro préstamo.");
   if (resumen.cupoDisponible <= 0) errores.push("El cliente ya tiene S/ 10 000 de capital vigente: no tiene cupo.");
   const c = await cookies();
   if (discrepancia || errores.length > 0) {
@@ -242,6 +242,8 @@ export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Pr
     return { errores: [tipo === "RUC" ? "Consulte el RUC en SUNAT/RENIEC antes de registrar el préstamo." : "Consulte el DNI en RENIEC antes de registrar el préstamo."] };
   const textoMonto = String(formData.get("monto") ?? "").trim();
   if (textoMonto === "") return { errores: ["Ingrese el monto del préstamo."] };
+  if (!/^\d+([.,]\d{1,2})?$/.test(textoMonto))
+    return { errores: ["Monto no válido: use un número positivo con máximo 2 decimales (S/ 0.01)."] };
   if (formData.get("verificado") !== "on")
     return { errores: ["Confirme que verificó el DNI físico del cliente y que el nombre coincide exactamente."] };
   const persona = { ...id_.persona };

@@ -25,6 +25,7 @@ export default function FormLogin({ cuentas }: { cuentas: Cuenta[] }) {
         <Errores errores={estado.errores} />
         <button type="submit" disabled={enviando}>{enviando ? "Ingresando…" : "Ingresar"}</button>
       </form>
+      {cuentas.length > 0 && (
       <details className="demo-cuentas" data-testid="cuentas-demo">
         <summary><h2 style={{ display: "inline" }}>Cuentas de demostración</h2> <span className="mini">(panel auxiliar solo para la exposición)</span></summary>
         <table>
@@ -45,6 +46,7 @@ export default function FormLogin({ cuentas }: { cuentas: Cuenta[] }) {
           </tbody>
         </table>
       </details>
+      )}
     </>
   );
 }

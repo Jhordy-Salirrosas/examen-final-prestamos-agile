@@ -17,8 +17,8 @@ export default async function Login() {
           </div>
         </div>
         <h1>Ingresar al sistema</h1>
-        <p className="subtitulo">El gerente ve el panel gerencial, el personal y los cierres de caja (solo lectura). Cada asesor opera solo su agencia y necesita la caja abierta.</p>
-        <FormLogin cuentas={CUENTAS_DEMO.map(({ usuario, clave, rol, agencia }) => ({ usuario, clave, rol, agencia }))} />
+        <p className="subtitulo">El gerente ve el panel gerencial, el personal y los cierres de caja (solo lectura). Cada asesor desembolsa y lleva la cartera de su agencia, cobra cuotas de cualquier agencia (cobro interagencia) y necesita su caja abierta.</p>
+        <FormLogin cuentas={process.env.MOSTRAR_CUENTAS_DEMO === "0" ? [] : CUENTAS_DEMO.map(({ usuario, clave, rol, agencia }) => ({ usuario, clave, rol, agencia }))} />
       </section>
     </div>
   );
