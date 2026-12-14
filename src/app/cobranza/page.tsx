@@ -61,7 +61,7 @@ export default async function Cobranza() {
               {filas.map((f, i) => (
                 <tr key={f.p.id} className={`c-${f.p.ev.color}`} data-codigo={f.p.codigo}>
                   <td>{i + 1}</td>
-                  <td><Link href={`/prestamos/${f.p.id}`}><b>{f.p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>DNI {f.p.cliente.dni}</span></td>
+                  <td><Link href={`/prestamos/${f.p.id}`}><b>{f.p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>{f.p.cliente.tipoDocumento} {f.p.cliente.documento}</span></td>
                   <td><Contacto telefono={f.p.cliente.telefono} nombre={f.p.cliente.nombre} monto={f.aCobrar} codigo={f.p.codigo} /></td>
                   <td>{f.p.codigo}<span className="mini" style={{ display: "block" }}>{f.p.agencia}</span></td>
                   <td>

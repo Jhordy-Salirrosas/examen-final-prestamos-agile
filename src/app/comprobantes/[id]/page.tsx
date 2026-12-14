@@ -13,6 +13,7 @@ import {
   fechaHoraEmision,
   desglosarPago,
   montoEnLetras,
+  separarIgv,
   serieCorrelativo,
 } from "@/lib/boleta";
 import BotonImprimir from "../../componentes/BotonImprimir";
@@ -34,38 +35,73 @@ export default async function ComprobantePago({
   const d = c.detalle;
   const otraAgencia = c.agencia_pago !== c.agencia_prestamo;
 
-  // Boleta de venta electrónica SUNAT (tipo 03), serie B de la agencia.
+  // SUNAT: Factura Electrónica (tipo 01, serie F) para RUC 20; Boleta de Venta Electrónica (tipo 03, serie B) para DNI/RUC 10.
   const e = emisor();
-  const { serie, correlativo } = serieCorrelativo(c.comprobante);
+  const { tipo, codigoTipo, serie, correlativo } = serieCorrelativo(c.comprobante);
+  const esFactura = tipo === "factura" || c.tipo_cliente === "empresa";
+  const tipoDocCliente: "6" | "1" = esFactura ? "6" : "1";
+  const docCliente = esFactura ? (c.ruc ?? "") : (c.dni ?? "");
   const emision = fechaHoraEmision(c.creado_en);
   // SUNAT: el capital devuelto no es venta (no afecto a IGV); solo el interés es el servicio gravado (o exonerado si es entidad SBS).
   const dg = desglosarPago(d.cuotas, c.interesPorCuota, c.pagadoAntes, c.redondeo, undefined, d.mora ?? 0);
   const { gravada, igv, total } = dg;
   const baseHash =
-    e.ruc + "|03|" + serie + "|" + correlativo + "|" + c.dni + "|" +
+    e.ruc + "|" + codigoTipo + "|" + serie + "|" + correlativo + "|" + docCliente + "|" +
     total + "|" + emision.fechaIso + " " + emision.hora;
   const hash = createHash("sha256").update(baseHash).digest("base64");
   const cadenaQr = cadenaQrSunat({
-    ruc: e.ruc, serie, correlativo,
-    igvCentimos: igv, totalCentimos: total,
-    fechaIso: emision.fechaIso, dniCliente: c.dni, hash,
+    ruc: e.ruc,
+    tipoComprobante: codigoTipo,
+    serie,
+    correlativo,
+    igvCentimos: igv,
+    totalCentimos: total,
+    fechaIso: emision.fechaIso,
+    tipoDocCliente,
+    docCliente,
+    hash,
   });
   const qr = await QRCode.toDataURL(cadenaQr, { margin: 1, width: 176 });
 
   const items = [
-    ...(dg.mora > 0 ? [{ descripcion: "Mora (1 % diario sobre la deuda atrasada) — no afecta a IGV", importe: dg.mora }] : []),
+    ...(dg.mora > 0
+      ? [{
+          descripcion: "Mora (1 % diario sobre la deuda atrasada) — no afecta a IGV",
+          valorUnitario: dg.mora,
+          precioUnitario: dg.mora,
+          importe: dg.mora,
+        }]
+      : []),
     ...d.cuotas.flatMap((q) => {
-    const l = dg.lineas.find((x) => x.numero === q.numero)!;
-    const ref = "cuota N.° " + q.numero + " de " + c.plazo + " — Préstamo " + codigoPrestamo(c.prestamo_id) +
-      " (venc. " + formatoFecha(q.vencimiento) + ")" + (q.completa ? "" : " — pago parcial");
-    return [
-      ...(l.interes > 0 ? [{ descripcion: "Intereses compensatorios, " + ref + (dg.exonerada ? " (exonerado de IGV)" : " (gravado, IGV incluido)"), importe: l.interes }] : []),
-      ...(l.capital > 0 ? [{ descripcion: "Amortización de capital, " + ref + " (no afecto a IGV)", importe: l.capital }] : []),
-    ];
-  })];
+      const l = dg.lineas.find((x) => x.numero === q.numero)!;
+      const ref = "cuota N.° " + q.numero + " de " + c.plazo + " — Préstamo " + codigoPrestamo(c.prestamo_id) +
+        " (venc. " + formatoFecha(q.vencimiento) + ")" + (q.completa ? "" : " — pago parcial");
+      const valorInteres = dg.exonerada ? l.interes : separarIgv(l.interes).gravada;
+      return [
+        ...(l.interes > 0
+          ? [{
+              descripcion: "Intereses compensatorios, " + ref + (dg.exonerada ? " (exonerado de IGV)" : " (gravado, IGV incluido)"),
+              valorUnitario: valorInteres,
+              precioUnitario: l.interes,
+              importe: l.interes,
+            }]
+          : []),
+        ...(l.capital > 0
+          ? [{
+              descripcion: "Amortización de capital, " + ref + " (no afecto a IGV)",
+              valorUnitario: l.capital,
+              precioUnitario: l.capital,
+              importe: l.capital,
+            }]
+          : []),
+      ];
+    }),
+  ];
   if (items.length === 0) {
     items.push({
       descripcion: "Pago de cuota — Préstamo " + codigoPrestamo(c.prestamo_id),
+      valorUnitario: c.monto_cuotas,
+      precioUnitario: c.monto_cuotas,
       importe: c.monto_cuotas,
     });
   }
@@ -74,11 +110,11 @@ export default async function ComprobantePago({
     <main className="contenedor">
       {sp.nuevo === "1" ? (
         <div className="aviso-ok no-imprimir">
-          Pago registrado. Entrega este comprobante al cliente.
+          Pago registrado. Entrega {esFactura ? "esta factura electrónica" : "este comprobante"} al cliente.
         </div>
       ) : null}
 
-      <div className="recibo boleta" data-testid="boleta">
+      <div className="recibo boleta" data-testid="boleta" data-tipo-comprobante={esFactura ? "factura" : "boleta"}>
         <div className="cabecera">
           <div>
             <div className="empresa">{e.razonSocial}</div>
@@ -95,7 +131,9 @@ export default async function ComprobantePago({
           </div>
           <div className="caja-ruc">
             <div>RUC {e.ruc}</div>
-            <div className="tipo">BOLETA DE VENTA ELECTRÓNICA</div>
+            <div className="tipo" data-testid="tipo-comprobante">
+              {esFactura ? "FACTURA ELECTRÓNICA" : "BOLETA DE VENTA ELECTRÓNICA"}
+            </div>
             <div className="numero" data-testid="nro-comprobante">
               {serie}-{correlativo}
             </div>
@@ -117,9 +155,19 @@ export default async function ComprobantePago({
           </div>
         </div>
 
-        <div className="bloque">
-          <div className="par"><span>Cliente</span><span>{c.cliente}</span></div>
-          <div className="par"><span>DNI</span><span>{c.dni}</span></div>
+        <div className="bloque" data-testid="datos-adquirente">
+          {esFactura ? (
+            <>
+              <div className="par"><span>Razón social</span><span>{c.cliente}</span></div>
+              <div className="par"><span>RUC</span><span>{c.ruc}</span></div>
+              <div className="par"><span>Dirección</span><span>{c.direccion_cliente ?? "—"}</span></div>
+            </>
+          ) : (
+            <>
+              <div className="par"><span>Cliente</span><span>{c.cliente}</span></div>
+              <div className="par"><span>DNI</span><span>{c.dni}</span></div>
+            </>
+          )}
           <div className="par">
             <span>Préstamo</span>
             <span>{codigoPrestamo(c.prestamo_id)} · Capital {soles(c.capital)} · {c.plazo} meses</span>
@@ -140,6 +188,7 @@ export default async function ComprobantePago({
               <th>Cantidad</th>
               <th>Unidad</th>
               <th>Descripción</th>
+              {esFactura ? <th className="der">Valor unitario</th> : null}
               <th className="der">Precio unitario</th>
               <th className="der">Importe</th>
             </tr>
@@ -150,7 +199,8 @@ export default async function ComprobantePago({
                 <td>1</td>
                 <td>ZZ (servicio)</td>
                 <td>{item.descripcion}</td>
-                <td className="der">{soles(item.importe)}</td>
+                {esFactura ? <td className="der">{soles(item.valorUnitario)}</td> : null}
+                <td className="der">{soles(item.precioUnitario)}</td>
                 <td className="der">{soles(item.importe)}</td>
               </tr>
             ))}
@@ -159,6 +209,7 @@ export default async function ComprobantePago({
                 <td>1</td>
                 <td>ZZ (servicio)</td>
                 <td>Descuento por redondeo en efectivo</td>
+                {esFactura ? <td className="der">-{soles(c.redondeo)}</td> : null}
                 <td className="der">-{soles(c.redondeo)}</td>
                 <td className="der">-{soles(c.redondeo)}</td>
               </tr>
@@ -201,9 +252,9 @@ export default async function ComprobantePago({
           <img src={qr} alt={"Código QR SUNAT " + serie + "-" + correlativo} width={132} height={132} />
           <div>
             <div className="hash">Resumen (hash): {hash}</div>
-            <div className="muted cadena-qr">{cadenaQr}</div>
+            <div className="muted cadena-qr" data-testid="cadena-qr">{cadenaQr}</div>
             <p className="leyenda">
-              Representación impresa de la boleta de venta electrónica,
+              Representación impresa de la {esFactura ? "factura electrónica" : "boleta de venta electrónica"},
               autorizada por la SUNAT mediante la Resolución de
               Superintendencia N.° 097-2012/SUNAT. Consulte su comprobante
               con el RUC, la serie y el correlativo indicados.

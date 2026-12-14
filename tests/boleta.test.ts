@@ -19,10 +19,12 @@ describe("boleta de venta electrónica SUNAT", () => {
     expect(domicilioEstablecimiento("TRUJILLO")).toContain("Trujillo");
   });
 
-  it("serie B y correlativo de 8 dígitos", () => {
-    expect(serieCorrelativo("B001-00000001")).toEqual({ serie: "B001", correlativo: "00000001" });
-    expect(serieCorrelativo("B005-123")).toEqual({ serie: "B005", correlativo: "00000123" });
-    expect(() => serieCorrelativo("F001-00000001")).toThrow();
+  it("serie B (boleta tipo 03) y serie F (factura tipo 01) con correlativo de 8 dígitos", () => {
+    expect(serieCorrelativo("B001-00000001")).toEqual({ tipo: "boleta", codigoTipo: "03", serie: "B001", correlativo: "00000001" });
+    expect(serieCorrelativo("B005-123")).toEqual({ tipo: "boleta", codigoTipo: "03", serie: "B005", correlativo: "00000123" });
+    expect(serieCorrelativo("F002-00000001")).toEqual({ tipo: "factura", codigoTipo: "01", serie: "F002", correlativo: "00000001" });
+    expect(serieCorrelativo("F001-42")).toEqual({ tipo: "factura", codigoTipo: "01", serie: "F001", correlativo: "00000042" });
+    expect(() => serieCorrelativo("X001-00000001")).toThrow();
   });
 
   it("separa gravada e IGV 18 % sin cambiar el total", () => {
@@ -46,13 +48,20 @@ describe("boleta de venta electrónica SUNAT", () => {
     });
   });
 
-  it("cadena QR con formato SUNAT tipo 03 y hash", () => {
-    const cadena = cadenaQrSunat({
+  it("cadena QR SUNAT: Boleta tipo 03 con DNI (1) y Factura tipo 01 con RUC 20 (6)", () => {
+    const boleta = cadenaQrSunat({
       ruc: "20612345679", serie: "B001", correlativo: "00000001",
       igvCentimos: 1800, totalCentimos: 11800,
       fechaIso: "2026-12-14", dniCliente: "45678912", hash: "abc123=",
     });
-    expect(cadena).toBe("20612345679|03|B001|00000001|18.00|118.00|2026-12-14|1|45678912|abc123=|");
+    expect(boleta).toBe("20612345679|03|B001|00000001|18.00|118.00|2026-12-14|1|45678912|abc123=|");
+
+    const factura = cadenaQrSunat({
+      ruc: "20612345679", tipoComprobante: "01", serie: "F002", correlativo: "00000001",
+      igvCentimos: 1800, totalCentimos: 11800,
+      fechaIso: "2026-12-14", tipoDocCliente: "6", docCliente: "20141878477", hash: "xyz789=",
+    });
+    expect(factura).toBe("20612345679|01|F002|00000001|18.00|118.00|2026-12-14|6|20141878477|xyz789=|");
   });
 });
 

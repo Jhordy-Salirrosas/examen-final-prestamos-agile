@@ -45,11 +45,25 @@ export function separarIgv(totalCentimos: number): { gravada: number; igv: numbe
   return { gravada, igv: totalCentimos - gravada, total: totalCentimos };
 }
 
-/** Serie (B + 3 dígitos) y correlativo (8 dígitos) de la boleta. */
-export function serieCorrelativo(comprobante: string): { serie: string; correlativo: string } {
-  const m = /^(B\d{3})-(\d{1,8})$/.exec(comprobante.trim().toUpperCase());
-  if (m === null) throw new Error("Comprobante sin serie B válida: " + comprobante);
-  return { serie: m[1], correlativo: m[2].padStart(8, "0") };
+export type TipoComprobanteSunat = "boleta" | "factura";
+
+/** Serie (B + 3 dígitos para boleta; F + 3 dígitos para factura) y correlativo (8 dígitos). */
+export function serieCorrelativo(comprobante: string): {
+  tipo: TipoComprobanteSunat;
+  codigoTipo: "03" | "01";
+  serie: string;
+  correlativo: string;
+} {
+  const m = /^([BF]\d{3})-(\d{1,8})$/.exec(comprobante.trim().toUpperCase());
+  if (m === null) throw new Error("Comprobante sin serie B o F válida: " + comprobante);
+  const serie = m[1];
+  const esFactura = serie.startsWith("F");
+  return {
+    tipo: esFactura ? "factura" : "boleta",
+    codigoTipo: esFactura ? "01" : "03",
+    serie,
+    correlativo: m[2].padStart(8, "0"),
+  };
 }
 
 const UNIDADES = ["", "UNO", "DOS", "TRES", "CUATRO", "CINCO", "SEIS", "SIETE", "OCHO", "NUEVE", "DIEZ", "ONCE", "DOCE", "TRECE", "CATORCE", "QUINCE", "DIECISÉIS", "DIECISIETE", "DIECIOCHO", "DIECINUEVE", "VEINTE", "VEINTIUNO", "VEINTIDÓS", "VEINTITRÉS", "VEINTICUATRO", "VEINTICINCO", "VEINTISÉIS", "VEINTISIETE", "VEINTIOCHO", "VEINTINUEVE"];
@@ -119,23 +133,30 @@ export function fechaHoraEmision(creadoEn: string): { fecha: string; hora: strin
 
 const conDosDecimales = (centimos: number) => (centimos / 100).toFixed(2);
 
-/** Cadena del código QR según el formato SUNAT para comprobantes
- * electrónicos: RUC|tipo|serie|correlativo|IGV|total|fecha|tipo doc.
- * cliente|n.° doc. cliente|hash| */
+/**
+ * Cadena del código QR según el formato SUNAT para comprobantes electrónicos:
+ * RUC|tipo (01 factura / 03 boleta)|serie|correlativo|IGV|total|fecha|tipo doc. adquirente (6 RUC / 1 DNI)|n.° doc.|hash|
+ */
 export function cadenaQrSunat(datos: {
   ruc: string;
+  tipoComprobante?: "01" | "03";
   serie: string;
   correlativo: string;
   igvCentimos: number;
   totalCentimos: number;
   fechaIso: string;
-  dniCliente: string;
+  tipoDocCliente?: "1" | "6";
+  docCliente?: string;
+  dniCliente?: string;
   hash: string;
 }): string {
+  const tipo = datos.tipoComprobante ?? (datos.serie.startsWith("F") ? "01" : "03");
+  const tipoDoc = datos.tipoDocCliente ?? (tipo === "01" ? "6" : "1");
+  const doc = datos.docCliente ?? datos.dniCliente ?? "";
   return [
-    datos.ruc, "03", datos.serie, datos.correlativo,
+    datos.ruc, tipo, datos.serie, datos.correlativo,
     conDosDecimales(datos.igvCentimos), conDosDecimales(datos.totalCentimos),
-    datos.fechaIso, "1", datos.dniCliente, datos.hash, "",
+    datos.fechaIso, tipoDoc, doc, datos.hash, "",
   ].join("|");
 }
 

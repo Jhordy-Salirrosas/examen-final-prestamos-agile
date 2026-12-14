@@ -18,8 +18,8 @@ export default async function NuevoPrestamo() {
       </div></div>
       <div className="alerta info">
         <b>Requisito de identidad:</b> se atiende a ciudadanos peruanos con <b>DNI vigente</b> (no caducado),{" "}
-        <b>RUC 10</b> (persona natural; se extrae su DNI) o <b>RUC 20</b> (empresa activa y habida en SUNAT, acreditando el DNI vigente de su{" "}
-        <b>propietario o representante legal</b>), <b>no fallecidos</b> y <b>mayores de 18 años</b>. Carné de extranjería y
+        <b>RUC 10</b> (persona natural; se extrae su DNI) o <b>RUC 20</b> (la <b>empresa</b> activa y habida en SUNAT es la titular/deudora y recibe <b>Factura Electrónica</b>; el DNI vigente del{" "}
+        <b>representante legal</b> solo valida su identidad y trazabilidad en ventanilla, Ley General de Sociedades arts. 12–13). Carné de extranjería y
         pasaporte se <b>rechazan</b>. El nombre se toma exacto de <b>RENIEC en línea</b>{" "}
         (API Decolecta); si la API falla se usa el padrón local de respaldo y se indica en pantalla.
       </div>

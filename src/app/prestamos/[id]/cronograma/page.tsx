@@ -42,8 +42,23 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
           <div><span>Total a pagar</span><b>{soles(total)}</b></div>
         </div>
         <dl className="dl" style={{ marginBottom: 14 }}>
-          <dt>Cliente</dt><dd>{p.cliente.nombre}</dd>
-          <dt>DNI</dt><dd>{p.cliente.dni}</dd>
+          {p.cliente.tipo === "empresa" ? (
+            <>
+              <dt>Titular / Deudor (Empresa)</dt><dd>{p.cliente.nombre}</dd>
+              <dt>RUC</dt><dd>{p.cliente.ruc}</dd>
+              {p.cliente.representante && (
+                <>
+                  <dt>Representante legal (firma por la empresa)</dt>
+                  <dd>{p.cliente.representante.nombre} · DNI {p.cliente.representante.dni}{p.cliente.representante.cargo ? ` (${p.cliente.representante.cargo})` : ""}</dd>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <dt>Cliente</dt><dd>{p.cliente.nombre}</dd>
+              <dt>DNI</dt><dd>{p.cliente.dni}</dd>
+            </>
+          )}
           <dt>Fecha del préstamo</dt><dd>{formatoFechaLarga(p.fecha)}</dd>
           <dt>Monto prestado</dt><dd>{soles(p.capital)}</dd>
           <dt>Plazo</dt><dd>{p.plazo} cuota(s) cada 30 días</dd>
@@ -81,7 +96,16 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
           no hay refinanciamiento. Con un año de morosidad sin ningún abono la deuda pasa a cobranza extrajudicial (firma de abogados).
         </p>
         <div className="firma">
-          <div>{p.cliente.nombre}<br />DNI {p.cliente.dni}</div>
+          <div>
+            {p.cliente.tipo === "empresa" ? (
+              <>
+                {p.cliente.nombre}<br />RUC {p.cliente.ruc}
+                {p.cliente.representante ? <><br />Por la empresa: {p.cliente.representante.nombre} (DNI {p.cliente.representante.dni})</> : null}
+              </>
+            ) : (
+              <>{p.cliente.nombre}<br />DNI {p.cliente.dni}</>
+            )}
+          </div>
           <div>{p.asesor}<br />Agencia {p.agencia}</div>
         </div>
       </article>

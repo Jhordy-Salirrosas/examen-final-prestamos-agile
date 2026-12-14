@@ -432,6 +432,42 @@ export function validarRuc(ruc: string): ResultadoValidarRuc {
   return ruc.startsWith("10") ? { tipo: "10", dni: ruc.slice(2, 10) } : { tipo: "20" };
 }
 
+/** Normaliza texto para búsqueda insensible a tildes y mayúsculas. */
+export function normalizarTextoBusqueda(t: string): string {
+  return t.toLocaleLowerCase("es").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+/**
+ * Busca préstamos por código, titular (nombre o razón social), DNI, RUC 20 y también por nombre o DNI del
+ * representante legal de una empresa (el titular sigue siendo la empresa).
+ */
+export function coincideBusquedaPrestamo(
+  p: {
+    codigo: string;
+    cliente: {
+      nombre: string;
+      dni?: string | null;
+      ruc?: string | null;
+      representante?: { dni?: string | null; nombre?: string | null; cargo?: string | null } | null;
+    };
+  },
+  consulta: string,
+): boolean {
+  const qn = normalizarTextoBusqueda(consulta.trim());
+  if (!qn) return true;
+  const texto = normalizarTextoBusqueda(
+    [
+      p.cliente.nombre,
+      p.cliente.dni ?? "",
+      p.cliente.ruc ?? "",
+      p.cliente.representante?.nombre ?? "",
+      p.cliente.representante?.dni ?? "",
+      p.codigo,
+    ].join(" "),
+  );
+  return qn.split(/\s+/).filter(Boolean).every((token) => texto.includes(token));
+}
+
 /** Verifica la identidad del cliente contra el padrón: nacional, DNI vigente y no fallecido. */
 export function verificarIdentidad(persona: PersonaReniec | null, hoy: Fecha): string[] {
   if (!persona) return ["El DNI no existe en el padrón RENIEC: no se puede identificar al cliente."];

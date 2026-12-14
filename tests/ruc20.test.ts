@@ -206,3 +206,29 @@ describe("Decolecta y parseo de representantes legales SUNAT", () => {
     expect(res).toEqual({ estado: "no_encontrado", fuente: "sunat" });
   });
 });
+
+describe("RUC 20: búsqueda por RUC, razón social y nombre/DNI del representante", () => {
+  it("encuentra el préstamo de la empresa por cualquiera de esos criterios manteniendo a la empresa como titular", async () => {
+    const { coincideBusquedaPrestamo } = await import("@/lib/negocio");
+    const prestamoEmpresa = {
+      codigo: "P-00099",
+      cliente: {
+        nombre: "UNIVERSIDAD PRIVADA ANTENOR ORREGO",
+        dni: null,
+        ruc: "20141878477",
+        representante: {
+          dni: "17935597",
+          nombre: "FELÍCITA YOLANDA PERALTA CHÁVEZ",
+          cargo: "REPRESENTANTE DE UNIVERSIDADES",
+        },
+      },
+    };
+    expect(coincideBusquedaPrestamo(prestamoEmpresa, "20141878477")).toBe(true);
+    expect(coincideBusquedaPrestamo(prestamoEmpresa, "Antenor Orrego")).toBe(true);
+    expect(coincideBusquedaPrestamo(prestamoEmpresa, "peralta chavez")).toBe(true);
+    expect(coincideBusquedaPrestamo(prestamoEmpresa, "17935597")).toBe(true);
+    expect(coincideBusquedaPrestamo(prestamoEmpresa, "P-00099")).toBe(true);
+    expect(coincideBusquedaPrestamo(prestamoEmpresa, "46027897")).toBe(false);
+    expect(coincideBusquedaPrestamo(prestamoEmpresa, "Quispe")).toBe(false);
+  });
+});

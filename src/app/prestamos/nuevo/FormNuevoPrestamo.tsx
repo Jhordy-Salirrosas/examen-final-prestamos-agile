@@ -165,7 +165,7 @@ export default function FormNuevoPrestamo({
           {esRuc20 && (
             <div className="fila" style={{ marginTop: 8 }}>
               <div className="campo">
-                <label htmlFor="dni_representante">DNI del propietario / representante legal</label>
+                <label htmlFor="dni_representante">DNI del representante legal (validación de identidad en ventanilla)</label>
                 <input
                   id="dni_representante"
                   name="dni_representante"
@@ -178,14 +178,14 @@ export default function FormNuevoPrestamo({
                   }}
                   placeholder="8 dígitos"
                 />
-                <small>Debe coincidir con el propietario o representante legal registrado en SUNAT para este RUC 20.</small>
+                <small>Valida identidad y trazabilidad de quien actúa por la empresa (LGS arts. 12–13). No figura como deudor personal ni en la factura.</small>
               </div>
               <button
                 type="button"
                 onClick={consultar}
                 disabled={dni.length !== 11 || dniRep.length !== 8 || consultando || consultandoEmpresa}
               >
-                {consultando ? "Validando…" : "Validar DNI en RENIEC"}
+                {consultando ? "Validando…" : "Validar identidad del representante"}
               </button>
             </div>
           )}
@@ -225,6 +225,7 @@ export default function FormNuevoPrestamo({
               data-campos-api={rucMostrar.camposApi?.join(",") ?? ""}
             >
               <div>
+                <b>Titular / Deudor (Empresa):</b>{" "}
                 <b>RUC {rucMostrar.numero}</b>{" "}
                 {rucMostrar.verificadoSunat
                   ? <>· <b>{rucMostrar.razonSocial}</b>{rucMostrar.situacion ? ` (${rucMostrar.situacion})` : ""}</>
@@ -235,9 +236,14 @@ export default function FormNuevoPrestamo({
                   {rucMostrar.tipoContribuyente}{rucMostrar.actividadEconomica ? ` · ${rucMostrar.actividadEconomica}` : ""}
                 </div>
               )}
+              {rucMostrar.direccion && (
+                <div className="muted" style={{ marginTop: 2 }}>
+                  Domicilio fiscal (SUNAT): {rucMostrar.direccion}
+                </div>
+              )}
               {rucMostrar.representantes && rucMostrar.representantes.length > 0 && (
                 <div style={{ marginTop: 6 }} data-testid="lista-representantes">
-                  <b>Propietario / Representante(s) legal(es) registrado(s):</b>
+                  <b>Representante(s) legal(es) autorizado(s) en SUNAT:</b>
                   <ul style={{ margin: "4px 0 0 18px" }}>
                     {rucMostrar.representantes.map((rep) => {
                       const esMatch = rucMostrar.representanteCoincidente?.nombre === rep.nombre && rucMostrar.representanteCoincidente?.cargo === rep.cargo;
@@ -246,7 +252,7 @@ export default function FormNuevoPrestamo({
                           <b>{rep.nombre}</b> — {rep.cargo}
                           {rep.dni ? <> · DNI {rep.dni}</> : null}
                           {rep.desde ? <> (desde {rep.desde})</> : null}
-                          {esMatch && <> <span className="etiqueta e-vigente">Verificado</span></>}
+                          {esMatch && <> <span className="etiqueta e-vigente">Identidad verificada</span></>}
                         </li>
                       );
                     })}
@@ -255,17 +261,17 @@ export default function FormNuevoPrestamo({
               )}
               {rucMostrar.representanteCoincidente && (
                 <div style={{ marginTop: 6 }} data-testid="representante-verificado">
-                  <b>Coincidencia confirmada:</b> el DNI <b>{rucMostrar.dni}</b> corresponde a{" "}
-                  <b>{rucMostrar.representanteCoincidente.nombre}</b> ({rucMostrar.representanteCoincidente.cargo}).
+                  <b>Identidad del representante confirmada:</b> el DNI <b>{rucMostrar.dni}</b> corresponde a{" "}
+                  <b>{rucMostrar.representanteCoincidente.nombre}</b> ({rucMostrar.representanteCoincidente.cargo}), quien actúa en representación de <b>{rucMostrar.razonSocial}</b>.
                 </div>
               )}
               <div className="muted" style={{ marginTop: 4 }}>
                 {rucMostrar.fuenteRepresentantes === "decolecta"
                   ? "Datos fiscales y representantes obtenidos de SUNAT (API Decolecta)."
                   : rucMostrar.fuenteRepresentantes === "sunat_publico"
-                    ? "Datos fiscales: SUNAT (API Decolecta). Representantes legales: directorio público SUNAT (Decolecta no expone representantes)."
+                    ? "Datos fiscales: SUNAT (API Decolecta). Representantes legales: directorio público SUNAT (Decolecta no expone representantes ni su DNI)."
                     : "Datos fiscales: SUNAT (API Decolecta)."}
-                {" "}El crédito se registra a nombre del representante legal verificado (mismo tope de S/ 10 000 y mismos bloqueos).
+                {" "}El préstamo se registra a nombre de la <b>empresa</b> (tope de S/ 10 000 propio de la empresa) y los pagos emiten <b>Factura Electrónica (serie F)</b> a la empresa.
               </div>
             </div>
           )}
@@ -275,14 +281,18 @@ export default function FormNuevoPrestamo({
             <>
               <div className="campo" style={{ marginTop: 12 }}>
                 <label>
-                  Nombre completo según {enLinea ? "RENIEC en línea" : "padrón local (respaldo)"} (no editable){" "}
+                  {esRuc20
+                    ? `Identidad del representante legal según ${enLinea ? "RENIEC en línea" : "padrón local (respaldo)"} (trazabilidad, no es titular)`
+                    : `Nombre completo según ${enLinea ? "RENIEC en línea" : "padrón local (respaldo)"} (no editable)`}{" "}
                   <span className={`etiqueta ${enLinea ? "e-vigente" : "e-amarillo"}`} data-testid="fuente-identidad">
                     {enLinea ? "RENIEC · Decolecta" : "Respaldo local"}
                   </span>
                 </label>
                 <div className="nombre-dni" data-testid="nombre-reniec">{persona.nombreCompleto}</div>
                 <small>
-                  El nombre se copia exacto de la fuente (tildes, Ñ y espacios) para que sea válido en la cobranza extrajudicial.
+                  {esRuc20
+                    ? "Validación de identidad de quien firma en ventanilla por la empresa (LGS arts. 12–13). No figurará como adquirente en la factura electrónica."
+                    : "El nombre se copia exacto de la fuente (tildes, Ñ y espacios) para que sea válido en la cobranza extrajudicial."}
                   {!enLinea && <> Nacimiento: {persona.nacimiento ? formatoFecha(persona.nacimiento) : "—"} · Caducidad del DNI: {persona.caducidad ? formatoFecha(persona.caducidad) : "no caduca"}.</>}
                 </small>
               </div>
@@ -305,7 +315,7 @@ export default function FormNuevoPrestamo({
               {avisosDni.length > 0 && <Errores errores={avisosDni} />}
               {consulta.cliente && (
                 <div className="alerta info">
-                  Situación del cliente: <b>{ESTADO_CLIENTE[consulta.cliente.estado]}</b> · Capital prestado vigente:{" "}
+                  Situación {esRuc20 ? "de la empresa" : "del cliente"}: <b>{ESTADO_CLIENTE[consulta.cliente.estado]}</b> · Capital prestado vigente:{" "}
                   <b>{soles(consulta.cliente.capitalVigente)}</b> · Cupo disponible: <b>{soles(consulta.cliente.cupoDisponible)}</b>
                   {consulta.cliente.prestamos.length > 0 && (
                     <ul>
@@ -331,7 +341,7 @@ export default function FormNuevoPrestamo({
               <label className="check" style={{ marginTop: 8 }}>
                 <input type="checkbox" name="verificado" required />
                 <span>
-                  Verifiqué el <b>DNI físico</b> del {esRuc20 ? "propietario / representante legal" : "cliente"}: la foto corresponde a la persona y el nombre coincide exactamente con el mostrado.
+                  Verifiqué el <b>DNI físico</b> del {esRuc20 ? "representante legal que actúa por la empresa" : "cliente"}: la foto corresponde a la persona y el nombre coincide exactamente con el mostrado.
                 </span>
               </label>
               <div className="fila" style={{ marginTop: 10 }}>
@@ -340,8 +350,8 @@ export default function FormNuevoPrestamo({
                   <input id="telefono" name="telefono" inputMode="tel" maxLength={15} />
                 </div>
                 <div className="campo" style={{ flex: 1 }}>
-                  <label htmlFor="direccion">Dirección (opcional)</label>
-                  <input id="direccion" name="direccion" maxLength={150} />
+                  <label htmlFor="direccion">{esRuc20 ? "Dirección fiscal (opcional, por defecto SUNAT)" : "Dirección (opcional)"}</label>
+                  <input id="direccion" name="direccion" maxLength={150} defaultValue={esRuc20 ? rucMostrar?.direccion ?? "" : ""} />
                 </div>
               </div>
             </>

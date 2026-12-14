@@ -100,7 +100,15 @@ export function TablaPrestamos({ lista, hoy, agenciaPropia }: { lista: PrestamoC
                       </span>
                     )}
                   </td>
-                  <td><Link className="cel cliente-celda" href={href}><b>{p.cliente.nombre}</b><span className="mini">DNI {p.cliente.dni}</span></Link></td>
+                  <td>
+                    <Link className="cel cliente-celda" href={href}>
+                      <b>{p.cliente.nombre}</b>
+                      <span className="mini">
+                        {p.cliente.tipoDocumento} {p.cliente.documento}
+                        {p.cliente.tipo === "empresa" && p.cliente.representante ? ` · Rep. legal: ${p.cliente.representante.nombre}` : ""}
+                      </span>
+                    </Link>
+                  </td>
                   <td className="num">{soles(p.capital)}<span className="mini" style={{ display: "block" }}>{p.plazo} cuotas</span></td>
                   <td>
                     {prox ? <>Cuota {prox.numero}/{p.plazo} · {formatoFecha(prox.vencimiento)}</> : "—"}

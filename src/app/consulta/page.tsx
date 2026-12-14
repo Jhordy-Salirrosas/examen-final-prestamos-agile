@@ -1,16 +1,14 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { formatoFecha } from "@/lib/fechas";
-import { soles } from "@/lib/negocio";
+import { coincideBusquedaPrestamo, ETIQUETA_MEDIO, soles } from "@/lib/negocio";
 import { cargarPrestamos } from "@/lib/repositorio";
 import { sesionAsesor } from "@/lib/sesion";
 import { Leyenda, TablaPrestamos } from "../componentes/ui";
-import { ETIQUETA_MEDIO } from "@/lib/negocio";
 
-const sinTildes = (t: string) => t.toLocaleLowerCase("es").normalize("NFD").replace(/[̀-ͯ]/g, "");
 const MEDIO = ETIQUETA_MEDIO;
 
-/** Consulta y cobranza inter-agencia: búsqueda expresa por DNI, código o nombre en TODAS las agencias: refleja cobro interagencia. */
+/** Consulta y cobranza inter-agencia: búsqueda expresa por DNI, RUC 20, razón social, representante o código en TODAS las agencias. */
 export default async function Consulta({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const sp = await searchParams;
   const s = await sesionAsesor();
@@ -19,9 +17,8 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
   let lista: Awaited<ReturnType<typeof cargarPrestamos>> = [];
   if (valida) {
     const sql = db();
-    const todos = /^\d{8}$/.test(q) ? await cargarPrestamos(sql, s.hoy, { dni: q }) : await cargarPrestamos(sql, s.hoy);
-    const qn = sinTildes(q);
-    lista = todos.filter((p) => qn.split(/\s+/).every((t) => sinTildes(`${p.cliente.nombre} ${p.cliente.dni} ${p.codigo}`).includes(t)));
+    const todos = await cargarPrestamos(sql, s.hoy);
+    lista = todos.filter((p) => coincideBusquedaPrestamo(p, q));
   }
   const otras = lista.filter((p) => p.agenciaId !== s.usuario.agencia_id).length;
   const pagosInteragencia = lista.flatMap((p) =>
@@ -47,15 +44,15 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
       <div className="panel">
         <form className="fila" role="search">
           <div className="campo">
-            <label htmlFor="q">DNI, código o nombre del cliente</label>
-            <input id="q" name="q" defaultValue={q} placeholder="Ej.: 46789012, P-00011 o Torres Vega" style={{ minWidth: 300 }} autoFocus autoComplete="off" />
+            <label htmlFor="q">DNI, RUC 20, razón social, representante o código</label>
+            <input id="q" name="q" defaultValue={q} placeholder="Ej.: 20141878477, Antenor Orrego, 17935597 o P-00011" style={{ minWidth: 340 }} autoFocus autoComplete="off" />
           </div>
           <button type="submit">Buscar en todas las agencias</button>
           {q && <Link href="/consulta" className="boton sec">Limpiar</Link>}
         </form>
         {sp.q !== undefined && !valida && (
           <div className="alerta warn" style={{ marginTop: 12 }} data-testid="aviso-busqueda">
-            {q ? "Escriba al menos 4 caracteres (DNI, código o nombre)." : "Ingrese el DNI, el código del préstamo o el nombre del cliente para buscar."}
+            {q ? "Escriba al menos 4 caracteres (DNI, RUC, razón social, representante o código)." : "Ingrese el DNI, RUC 20, razón social, representante o código del préstamo para buscar."}
           </div>
         )}
         {valida && (
@@ -90,7 +87,7 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
                       {pagosInteragencia.map(({ prestamo, pago }) => (
                         <tr key={pago.id}>
                           <td><Link href={`/prestamos/${prestamo.id}`}><b>{prestamo.codigo}</b></Link> <span className="mini">({prestamo.agencia})</span></td>
-                          <td>{prestamo.cliente.nombre} <span className="mini">· DNI {prestamo.cliente.dni}</span></td>
+                          <td>{prestamo.cliente.nombre} <span className="mini">· {prestamo.cliente.tipoDocumento} {prestamo.cliente.documento}</span></td>
                           <td><span className="etiqueta e-vigente">{pago.agencia}</span></td>
                           <td>{formatoFecha(pago.fecha)}</td>
                           <td>{MEDIO[pago.medio]}{pago.nro_operacion ? ` · ${pago.nro_operacion}` : ""}</td>

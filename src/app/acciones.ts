@@ -21,7 +21,7 @@ import {
   type RepresentanteLegal,
   type ResumenCliente,
 } from "@/lib/negocio";
-import { buscarPersona, mensajeError, otorgarPrestamo, registrarPago, resumenClientePorDni } from "@/lib/repositorio";
+import { buscarPersona, mensajeError, otorgarPrestamo, registrarPago, resumenClientePorDni, resumenClientePorRuc, type DatosEmpresaPrestamo } from "@/lib/repositorio";
 import { abrirCaja, asegurarCajaSimulada, cerrarCaja, cerrarCajasAlCambiarFecha, DENOMINACIONES, registrarRemesa } from "@/lib/caja";
 import { consultarReniec, consultarSunat, detectarDiscrepanciaPadron, type DiscrepanciaIdentidad, type FuenteIdentidad, type FuenteRepresentantes } from "@/lib/reniec";
 import { COOKIE_SESION, crearToken, DURACION_SESION, firmarDatos, leerDatos, verificarClave } from "@/lib/auth";
@@ -113,6 +113,7 @@ interface IdentidadFirmada {
   ruc?: string;
   tipoRuc?: "10" | "20";
   representanteVerificado?: boolean;
+  empresa?: DatosEmpresaPrestamo;
 }
 
 export interface DatosRuc {
@@ -333,23 +334,38 @@ export async function consultarDni(
       );
     }
   }
-  const { prestamos, resumen } = await resumenClientePorDni(sql, dni, s.hoy);
-  const [previo] = await sql`select nombres, apellido_paterno, apellido_materno from clientes where dni = ${dni}`;
-  if (previo) {
-    const discCli = detectarDiscrepanciaPadron(persona, previo as unknown as PersonaReniec);
-    if (discCli && !discrepancia) {
-      discrepancia = discCli;
-      errores.push(`El nombre según ${r.fuente === "reniec" ? "RENIEC" : "el padrón"} no coincide con el del cliente registrado (${discCli.padron}): verifique la identidad.`);
+  const esEmpresa = ruc?.tipo === "20";
+  const { prestamos, resumen } = ruc && ruc.tipo === "20"
+    ? await resumenClientePorRuc(sql, ruc.numero, s.hoy)
+    : await resumenClientePorDni(sql, dni, s.hoy);
+  if (!esEmpresa) {
+    const [previo] = await sql`select nombres, apellido_paterno, apellido_materno from clientes where dni = ${dni} and coalesce(tipo_cliente, 'natural') = 'natural'`;
+    if (previo) {
+      const discCli = detectarDiscrepanciaPadron(persona, previo as unknown as PersonaReniec);
+      if (discCli && !discrepancia) {
+        discrepancia = discCli;
+        errores.push(`El nombre según ${r.fuente === "reniec" ? "RENIEC" : "el padrón"} no coincide con el del cliente registrado (${discCli.padron}): verifique la identidad.`);
+      }
     }
   }
-  if (resumen.estado === "moroso") errores.push("El cliente es MOROSO: no puede recibir otro préstamo.");
-  if (resumen.estado === "extrajudicial") errores.push("El cliente está en cobranza EXTRAJUDICIAL: no puede recibir otro préstamo.");
-  if (resumen.cupoDisponible <= 0) errores.push("El cliente ya tiene S/ 10 000 de capital vigente: no tiene cupo.");
+  const sujeto = esEmpresa ? "La empresa" : "El cliente";
+  if (resumen.estado === "moroso") errores.push(`${sujeto} es MOROSO: no puede recibir otro préstamo.`);
+  if (resumen.estado === "extrajudicial") errores.push(`${sujeto} está en cobranza EXTRAJUDICIAL: no puede recibir otro préstamo.`);
+  if (resumen.cupoDisponible <= 0) errores.push(`${sujeto} ya tiene S/ 10 000 de capital vigente: no tiene cupo.`);
   const c = await cookies();
   if (discrepancia || errores.length > 0) {
     c.delete(COOKIE_RENIEC);
   } else {
     // Se guarda la identidad consultada (firmada) para no volver a consultar la API al registrar.
+    const empresaFirmada: DatosEmpresaPrestamo | undefined =
+      esEmpresa && ruc?.razonSocial
+        ? {
+            ruc: ruc.numero,
+            razonSocial: ruc.razonSocial,
+            direccion: ruc.direccion,
+            representanteCargo: ruc.representanteCoincidente?.cargo,
+          }
+        : undefined;
     c.set(
       COOKIE_RENIEC,
       firmarDatos(
@@ -359,7 +375,8 @@ export async function consultarDni(
           aviso: r.aviso,
           ruc: ruc?.numero,
           tipoRuc: ruc?.tipo,
-          representanteVerificado: ruc?.tipo === "20" ? Boolean(ruc.representanteCoincidente) : undefined,
+          representanteVerificado: esEmpresa ? Boolean(ruc?.representanteCoincidente) : undefined,
+          empresa: empresaFirmada,
         } satisfies IdentidadFirmada,
         60 * 30,
       ),
@@ -420,7 +437,9 @@ export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Pr
     return { errores: ["El DNI debe tener exactamente 8 dígitos."] };
   }
   const id_ = leerDatos<IdentidadFirmada>((await cookies()).get(COOKIE_RENIEC)?.value);
-  const ruc20Valido = tipo !== "RUC20" || (id_?.ruc === documento && id_?.tipoRuc === "20" && id_?.representanteVerificado === true);
+  const ruc20Valido =
+    tipo !== "RUC20" ||
+    (id_?.ruc === documento && id_?.tipoRuc === "20" && id_?.representanteVerificado === true && Boolean(id_?.empresa));
   if (!id_ || id_.persona.dni !== dni || (tipo === "RUC" && id_.ruc !== documento) || !ruc20Valido)
     return {
       errores: [
@@ -456,11 +475,12 @@ export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Pr
       plazo: Number(formData.get("plazo")),
       fecha,
       telefono: String(formData.get("telefono") ?? "").trim(),
-      direccion: String(formData.get("direccion") ?? "").trim(),
+      direccion: String(formData.get("direccion") ?? "").trim() || (tipo === "RUC20" ? id_.empresa?.direccion ?? "" : ""),
       usuarioId: s.usuario.id,
       agenciaId: s.usuario.agencia_id!,
       cajaId: s.caja!.id,
       persona: { ...persona, fuente: id_.fuente },
+      empresa: tipo === "RUC20" ? id_.empresa : undefined,
     }, s.hoy);
   } catch (e) {
     return { errores: mensajeError(e) };

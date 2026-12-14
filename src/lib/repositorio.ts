@@ -48,6 +48,32 @@ export interface PagoFila {
   agencia_id: number;
 }
 
+let esquemaEmpresaListo: Promise<void> | null = null;
+
+/**
+ * Asegura en caliente las columnas de empresa (RUC 20) y la secuencia independiente de facturas (`factura_seq`)
+ * sobre bases ya desplegadas en Supabase sin perder datos.
+ */
+export async function asegurarEsquemaEmpresa(sql: Q): Promise<void> {
+  if (!esquemaEmpresaListo) {
+    esquemaEmpresaListo = (async () => {
+      await sql`alter table clientes alter column dni drop not null`;
+      await sql`alter table clientes add column if not exists tipo_cliente text not null default 'natural'`;
+      await sql`alter table clientes add column if not exists ruc char(11)`;
+      await sql`alter table clientes add column if not exists razon_social text`;
+      await sql`alter table clientes add column if not exists representante_dni char(8)`;
+      await sql`alter table clientes add column if not exists representante_nombre text`;
+      await sql`alter table clientes add column if not exists representante_cargo text`;
+      await sql`create unique index if not exists clientes_ruc_unico on clientes (ruc) where ruc is not null`;
+      await sql`create sequence if not exists factura_seq start 1`;
+    })().catch((e) => {
+      esquemaEmpresaListo = null;
+      throw e;
+    });
+  }
+  await esquemaEmpresaListo;
+}
+
 export interface PrestamoCompleto {
   id: number;
   codigo: string;
@@ -58,7 +84,18 @@ export interface PrestamoCompleto {
   agenciaId: number;
   agencia: string;
   asesor: string;
-  cliente: { id: number; dni: string; nombre: string; telefono: string | null };
+  cliente: {
+    id: number;
+    tipo: "natural" | "empresa";
+    dni: string | null;
+    ruc: string | null;
+    documento: string;
+    tipoDocumento: "DNI" | "RUC";
+    nombre: string;
+    telefono: string | null;
+    direccion: string | null;
+    representante: { dni: string; nombre: string; cargo: string | null } | null;
+  };
   plan: CuotaPlan[];
   pagos: PagoFila[];
   ev: Evaluacion;
@@ -76,20 +113,25 @@ export async function listarUsuarios(q: Q): Promise<Usuario[]> {
     from usuarios u left join agencias a on a.id = u.agencia_id order by u.id`;
 }
 
-interface FiltroCarga { prestamoId?: number; clienteId?: number; dni?: string }
+interface FiltroCarga { prestamoId?: number; clienteId?: number; dni?: string; ruc?: string }
 
 /** Carga préstamos con su cronograma y pagos, y los evalúa a la fecha `hoy`. */
 export async function cargarPrestamos(q: Q, hoy: Fecha, f: FiltroCarga = {}): Promise<PrestamoCompleto[]> {
+  await asegurarEsquemaEmpresa(q);
   const cond = f.prestamoId
     ? q`where p.id = ${f.prestamoId}`
     : f.clienteId
       ? q`where p.cliente_id = ${f.clienteId}`
-      : f.dni
-        ? q`where c.dni = ${f.dni}`
-        : q``;
+      : f.ruc
+        ? q`where c.ruc = ${f.ruc}`
+        : f.dni
+          ? q`where c.dni = ${f.dni} and coalesce(c.tipo_cliente, 'natural') = 'natural'`
+          : q``;
   const filas = await q`
     select p.id, p.fecha, p.capital, p.plazo_meses, p.cuota_fija, p.agencia_id, a.nombre as agencia,
-           u.nombre as asesor, c.id as cliente_id, c.dni, c.nombres, c.apellido_paterno, c.apellido_materno, c.telefono
+           u.nombre as asesor, c.id as cliente_id, coalesce(c.tipo_cliente, 'natural') as tipo_cliente,
+           c.dni, c.ruc, c.razon_social, c.nombres, c.apellido_paterno, c.apellido_materno,
+           c.representante_dni, c.representante_nombre, c.representante_cargo, c.telefono, c.direccion
     from prestamos p
     join clientes c on c.id = p.cliente_id
     join agencias a on a.id = p.agencia_id
@@ -140,6 +182,10 @@ export async function cargarPrestamos(q: Q, hoy: Fecha, f: FiltroCarga = {}): Pr
     const id = Number(r.id);
     const plan = planes.get(id) ?? [];
     const pg = pagosPor.get(id) ?? [];
+    const esEmpresa = r.tipo_cliente === "empresa" && Boolean(r.ruc);
+    const dni = r.dni ? String(r.dni).trim() : null;
+    const ruc = r.ruc ? String(r.ruc).trim() : null;
+    const repDni = r.representante_dni ? String(r.representante_dni).trim() : null;
     return {
       id,
       codigo: codigoPrestamo(id),
@@ -152,9 +198,18 @@ export async function cargarPrestamos(q: Q, hoy: Fecha, f: FiltroCarga = {}): Pr
       asesor: r.asesor,
       cliente: {
         id: Number(r.cliente_id),
-        dni: r.dni,
-        nombre: nombreCompleto(r as unknown as PersonaReniec),
+        tipo: esEmpresa ? "empresa" : "natural",
+        dni,
+        ruc,
+        documento: esEmpresa ? ruc! : (dni ?? ""),
+        tipoDocumento: esEmpresa ? "RUC" : "DNI",
+        nombre: esEmpresa ? String(r.razon_social ?? r.nombres).trim() : nombreCompleto(r as unknown as PersonaReniec),
         telefono: r.telefono,
+        direccion: r.direccion ?? null,
+        representante:
+          esEmpresa && repDni && r.representante_nombre
+            ? { dni: repDni, nombre: String(r.representante_nombre).trim(), cargo: r.representante_cargo ? String(r.representante_cargo).trim() : null }
+            : null,
       },
       plan,
       pagos: pg,
@@ -175,6 +230,18 @@ export async function resumenClientePorDni(q: Q, dni: string, hoy: Fecha) {
   return { prestamos, resumen: resumirCliente(prestamos) as ResumenCliente };
 }
 
+export async function resumenClientePorRuc(q: Q, ruc: string, hoy: Fecha) {
+  const prestamos = await cargarPrestamos(q, hoy, { ruc });
+  return { prestamos, resumen: resumirCliente(prestamos) as ResumenCliente };
+}
+
+export interface DatosEmpresaPrestamo {
+  ruc: string;
+  razonSocial: string;
+  direccion?: string;
+  representanteCargo?: string;
+}
+
 export interface DatosNuevoPrestamo {
   dni: string;
   monto: Centimos;
@@ -185,12 +252,15 @@ export interface DatosNuevoPrestamo {
   usuarioId: number;
   agenciaId: number;
   cajaId: number;
-  /** Identidad verificada (RENIEC vía API o padrón local de respaldo) con las fechas del DNI físico. */
+  /** Identidad verificada en RENIEC (del cliente natural, o del representante legal en caso de RUC 20). */
   persona: PersonaReniec & { fuente: "reniec" | "local" };
+  /** Si el titular/deudor es una empresa (RUC 20): datos fiscales SUNAT. El representante actúa por la empresa (LGS arts. 12-13). */
+  empresa?: DatosEmpresaPrestamo;
 }
 
 /** Otorga un préstamo validando identidad, morosidad y el tope de S/ 10 000 (transacción). */
 export async function otorgarPrestamo(sql: Q, d: DatosNuevoPrestamo, hoy: Fecha): Promise<number> {
+  await asegurarEsquemaEmpresa(sql);
   return (await sql.begin(async (tx) => {
     const q = tx as unknown as Q;
     await exigirCajaAbierta(q, d.cajaId, d.agenciaId, hoy);
@@ -206,10 +276,7 @@ export async function otorgarPrestamo(sql: Q, d: DatosNuevoPrestamo, hoy: Fecha)
         ]);
       }
     }
-    const [previo] = await q`select nombres, apellido_paterno, apellido_materno from clientes where dni = ${d.dni}`;
-    if (previo && nombreCompleto(previo as unknown as PersonaReniec) !== nombreCompleto(p))
-      throw new ErrorNegocio([`El nombre según RENIEC (${nombreCompleto(p)}) no coincide con el del cliente registrado (${nombreCompleto(previo as unknown as PersonaReniec)}). Verifique la identidad antes de prestar.`]);
-    // Réplica local de la identidad verificada (necesaria para el cliente y como respaldo).
+    // Réplica local de la identidad verificada en RENIEC (cliente natural o representante legal de la empresa).
     await q`
       insert into padron_reniec (dni, nombres, apellido_paterno, apellido_materno, fecha_nacimiento, fecha_caducidad, fallecido, fuente, consultado_en)
       values (${p.dni}, ${p.nombres}, ${p.apellido_paterno}, ${p.apellido_materno}, ${p.fecha_nacimiento ?? null}, ${p.fecha_caducidad},
@@ -218,24 +285,64 @@ export async function otorgarPrestamo(sql: Q, d: DatosNuevoPrestamo, hoy: Fecha)
         nombres = excluded.nombres, apellido_paterno = excluded.apellido_paterno, apellido_materno = excluded.apellido_materno,
         fecha_nacimiento = excluded.fecha_nacimiento, fecha_caducidad = excluded.fecha_caducidad,
         fuente = excluded.fuente, consultado_en = coalesce(excluded.consultado_en, padron_reniec.consultado_en)`;
-    // El nombre se copia del padrón: nunca se digita (evita errores de tildes o letras).
-    const [cli] = await q`
-      insert into clientes (dni, nombres, apellido_paterno, apellido_materno, telefono, direccion)
-      values (${p.dni}, ${p.nombres}, ${p.apellido_paterno}, ${p.apellido_materno}, ${d.telefono || null}, ${d.direccion || null})
-      on conflict (dni) do update set
-        nombres = excluded.nombres, apellido_paterno = excluded.apellido_paterno,
-        apellido_materno = excluded.apellido_materno,
-        telefono = coalesce(excluded.telefono, clientes.telefono),
-        direccion = coalesce(excluded.direccion, clientes.direccion)
-      returning id`;
-    await q`select id from clientes where id = ${cli.id} for update`; // serializa préstamos del mismo cliente
-    const previos = await cargarPrestamos(q, hoy, { clienteId: Number(cli.id) });
+
+    let clienteId: number;
+    if (d.empresa) {
+      // Titular/deudor: la empresa (RUC 20). El representante legal solo queda registrado para trazabilidad y firma.
+      const dirEmpresa = (d.direccion || d.empresa.direccion || "").trim() || null;
+      const repNombre = nombreCompleto(p);
+      const repCargo = d.empresa.representanteCargo ?? null;
+      const [existente] = await q`select id from clientes where ruc = ${d.empresa.ruc} for update`;
+      if (existente) {
+        clienteId = Number(existente.id);
+        await q`
+          update clientes set
+            razon_social = ${d.empresa.razonSocial},
+            nombres = ${d.empresa.razonSocial},
+            representante_dni = ${p.dni},
+            representante_nombre = ${repNombre},
+            representante_cargo = ${repCargo},
+            telefono = coalesce(${d.telefono || null}, telefono),
+            direccion = coalesce(${dirEmpresa}, direccion)
+          where id = ${clienteId}`;
+      } else {
+        const [nuevo] = await q`
+          insert into clientes (
+            tipo_cliente, dni, ruc, razon_social, nombres, apellido_paterno, apellido_materno,
+            representante_dni, representante_nombre, representante_cargo, telefono, direccion
+          )
+          values (
+            'empresa', null, ${d.empresa.ruc}, ${d.empresa.razonSocial}, ${d.empresa.razonSocial}, '', '',
+            ${p.dni}, ${repNombre}, ${repCargo}, ${d.telefono || null}, ${dirEmpresa}
+          )
+          returning id`;
+        clienteId = Number(nuevo.id);
+      }
+    } else {
+      const [previo] = await q`select nombres, apellido_paterno, apellido_materno from clientes where dni = ${d.dni}`;
+      if (previo && nombreCompleto(previo as unknown as PersonaReniec) !== nombreCompleto(p))
+        throw new ErrorNegocio([`El nombre según RENIEC (${nombreCompleto(p)}) no coincide con el del cliente registrado (${nombreCompleto(previo as unknown as PersonaReniec)}). Verifique la identidad antes de prestar.`]);
+      // El nombre se copia del padrón: nunca se digita (evita errores de tildes o letras).
+      const [cli] = await q`
+        insert into clientes (tipo_cliente, dni, nombres, apellido_paterno, apellido_materno, telefono, direccion)
+        values ('natural', ${p.dni}, ${p.nombres}, ${p.apellido_paterno}, ${p.apellido_materno}, ${d.telefono || null}, ${d.direccion || null})
+        on conflict (dni) do update set
+          nombres = excluded.nombres, apellido_paterno = excluded.apellido_paterno,
+          apellido_materno = excluded.apellido_materno,
+          telefono = coalesce(excluded.telefono, clientes.telefono),
+          direccion = coalesce(excluded.direccion, clientes.direccion)
+        returning id`;
+      clienteId = Number(cli.id);
+      await q`select id from clientes where id = ${clienteId} for update`; // serializa préstamos del mismo cliente
+    }
+
+    const previos = await cargarPrestamos(q, hoy, { clienteId });
     const errores = validarSolicitud({ monto: d.monto, plazo: d.plazo, fecha: d.fecha }, resumirCliente(previos), hoy);
     if (errores.length) throw new ErrorNegocio(errores);
     const plan = generarCronograma(d.monto, d.plazo, d.fecha);
     const [pr] = await q`
       insert into prestamos (cliente_id, agencia_id, usuario_id, fecha, capital, plazo_meses, cuota_fija)
-      values (${cli.id}, ${d.agenciaId}, ${d.usuarioId}, ${d.fecha}, ${d.monto / 100}, ${d.plazo}, ${plan[0].cuota / 100})
+      values (${clienteId}, ${d.agenciaId}, ${d.usuarioId}, ${d.fecha}, ${d.monto / 100}, ${d.plazo}, ${plan[0].cuota / 100})
       returning id`;
     const filas = plan.map((c) => ({
       prestamo_id: pr.id,
@@ -294,6 +401,7 @@ export function calcularPago(plan: CuotaPlan[], historico: PagoHistorico[], hoy:
 
 /** Registra un pago en cualquier agencia: se aplica a la cuota más antigua pendiente. */
 export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<number> {
+  await asegurarEsquemaEmpresa(sql);
   return (await sql.begin(async (tx) => {
     const q = tx as unknown as Q;
     await exigirCajaAbierta(q, d.cajaId, d.agenciaId, hoy);
@@ -319,8 +427,13 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     const { ap, detalle: det } = calcularPago(pr.plan, historico, hoy, d.monto, d.medio);
     const detalle = d.medio === "transferencia" ? { ...det, bancoOrigen: d.bancoOrigen } : det;
     const [{ serie }] = await q`select serie from agencias where id = ${d.agenciaId}`;
-    const [{ n }] = await q`select nextval('comprobante_seq') as n`;
-    const comprobante = `${serie}-${String(n).padStart(8, "0")}`;
+    const esEmpresa = pr.cliente.tipo === "empresa";
+    // SUNAT: Factura Electrónica (serie F + secuencia propia) para RUC 20; Boleta (serie B) para DNI/RUC 10.
+    const serieComprobante = esEmpresa ? String(serie).trim().replace(/^B/i, "F") : String(serie).trim();
+    const [{ n }] = esEmpresa
+      ? await q`select nextval('factura_seq') as n`
+      : await q`select nextval('comprobante_seq') as n`;
+    const comprobante = `${serieComprobante}-${String(n).padStart(8, "0")}`;
     const [pg] = await q`
       insert into pagos (prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, monto_mora, redondeo, monto_cuotas, comprobante, detalle)
       values (${d.prestamoId}, ${d.agenciaId}, ${d.usuarioId}, ${hoy}, ${d.medio}, ${d.medio === "efectivo" ? null : d.nroOperacion!.trim()},
@@ -344,7 +457,10 @@ export interface Comprobante {
   agencia_prestamo: string;
   usuario: string;
   prestamo_id: number;
-  dni: string;
+  tipo_cliente: "natural" | "empresa";
+  dni: string | null;
+  ruc: string | null;
+  direccion_cliente: string | null;
   cliente: string;
   capital: Centimos;
   plazo: number;
@@ -366,11 +482,14 @@ export interface Comprobante {
 }
 
 export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante | null> {
+  await asegurarEsquemaEmpresa(q);
   const [r] = await q`
     select g.id, g.comprobante, g.fecha, g.medio, g.nro_operacion, g.monto, g.redondeo, g.monto_cuotas, g.detalle,
            g.creado_en::text as creado_en,
            ap.nombre as agencia_pago, a.nombre as agencia_prestamo, u.nombre as usuario, p.id as prestamo_id,
-           p.capital, p.plazo_meses, c.dni, c.nombres, c.apellido_paterno, c.apellido_materno
+           p.capital, p.plazo_meses, coalesce(c.tipo_cliente, 'natural') as tipo_cliente,
+           c.dni, c.ruc, c.razon_social, c.direccion as direccion_cliente,
+           c.nombres, c.apellido_paterno, c.apellido_materno
     from pagos g
     join prestamos p on p.id = g.prestamo_id
     join clientes c on c.id = p.cliente_id
@@ -387,6 +506,7 @@ export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante 
     const dt = typeof x.detalle === "string" ? JSON.parse(x.detalle) : x.detalle;
     for (const c of dt?.cuotas ?? []) pagadoAntes.set(c.numero, (pagadoAntes.get(c.numero) ?? 0) + c.monto);
   }
+  const esEmpresa = r.tipo_cliente === "empresa" && Boolean(r.ruc);
   return {
     id: Number(r.id),
     comprobante: r.comprobante,
@@ -400,8 +520,11 @@ export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante 
     agencia_prestamo: r.agencia_prestamo,
     usuario: r.usuario,
     prestamo_id: Number(r.prestamo_id),
-    dni: r.dni,
-    cliente: nombreCompleto(r as unknown as PersonaReniec),
+    tipo_cliente: esEmpresa ? "empresa" : "natural",
+    dni: r.dni ? String(r.dni).trim() : null,
+    ruc: r.ruc ? String(r.ruc).trim() : null,
+    direccion_cliente: r.direccion_cliente ? String(r.direccion_cliente).trim() : null,
+    cliente: esEmpresa ? String(r.razon_social ?? r.nombres).trim() : nombreCompleto(r as unknown as PersonaReniec),
     capital: aCentimos(r.capital),
     plazo: r.plazo_meses,
     detalle,

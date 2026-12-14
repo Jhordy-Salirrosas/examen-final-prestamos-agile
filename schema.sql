@@ -17,6 +17,7 @@ drop table if exists usuarios cascade;
 drop table if exists padron_reniec cascade;
 drop table if exists agencias cascade;
 drop sequence if exists comprobante_seq;
+drop sequence if exists factura_seq;
 
 create table agencias (
   id      smallint primary key,
@@ -51,14 +52,21 @@ create table padron_reniec (
 );
 
 create table clientes (
-  id                bigint generated always as identity primary key,
-  dni               char(8) not null unique references padron_reniec(dni),
-  nombres           text not null,
-  apellido_paterno  text not null,
-  apellido_materno  text not null,
-  telefono          text,
-  direccion         text,
-  creado_en         timestamptz not null default now()
+  id                    bigint generated always as identity primary key,
+  tipo_cliente          text not null default 'natural' check (tipo_cliente in ('natural', 'empresa')),
+  dni                   char(8) unique references padron_reniec(dni),
+  ruc                   char(11) unique check (ruc ~ '^20[0-9]{9}$'),
+  razon_social          text,
+  nombres               text not null,
+  apellido_paterno      text not null,
+  apellido_materno      text not null,
+  representante_dni     char(8) references padron_reniec(dni),
+  representante_nombre  text,
+  representante_cargo   text,
+  telefono              text,
+  direccion             text,
+  creado_en             timestamptz not null default now(),
+  check ((tipo_cliente = 'natural' and dni is not null) or (tipo_cliente = 'empresa' and ruc is not null and razon_social is not null))
 );
 
 create table prestamos (
@@ -89,6 +97,7 @@ create table cuotas (
 );
 
 create sequence comprobante_seq start 1;
+create sequence factura_seq start 1;
 
 -- Pagos: en cualquier agencia (no necesariamente la del préstamo).
 create table pagos (

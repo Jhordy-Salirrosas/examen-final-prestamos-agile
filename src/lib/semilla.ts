@@ -296,6 +296,8 @@ export async function sembrar(sql: Q, hoy: Fecha) {
     await q`select setval(pg_get_serial_sequence('prestamos', 'id'), ${prestamos.length})`;
     await q`select setval(pg_get_serial_sequence('pagos', 'id'), ${Math.max(1, filasPagos.length)}, ${filasPagos.length > 0})`;
     await q`select setval('comprobante_seq', ${Math.max(1, filasPagos.length)}, ${filasPagos.length > 0})`;
+    await q`create sequence if not exists factura_seq start 1`;
+    await q`select setval('factura_seq', 1, false)`;
     if (cajas.length) {
       await q`insert into cajas (id, agencia_id, usuario_id, fecha, codigo_remesa, saldo_inicial, estado, abierta_en, cerrada_en, esperado, declarado, diferencia, denominaciones, observacion)
               overriding system value select * from jsonb_to_recordset(${q.json(cajas as never)})

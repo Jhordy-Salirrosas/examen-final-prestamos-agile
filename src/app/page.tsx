@@ -2,7 +2,7 @@ import Link from "next/link";
 import SelectAutoEnvio from "./componentes/SelectAutoEnvio";
 import { db } from "@/lib/db";
 import { diferenciaDias, finDeMes, formatoFecha, inicioDeMes, nombreMes, sumarDias } from "@/lib/fechas";
-import { soles, visibleEnVistaInicial, type EstadoPrestamo } from "@/lib/negocio";
+import { coincideBusquedaPrestamo, soles, visibleEnVistaInicial, type EstadoPrestamo } from "@/lib/negocio";
 import { calcularKpis, distribucionPorEstado, vencimientosProximos } from "@/lib/indicadores";
 import { cargarPrestamos, type PrestamoCompleto } from "@/lib/repositorio";
 import { sesionAsesor } from "@/lib/sesion";
@@ -13,7 +13,6 @@ import { COLOR } from "./componentes/colores";
 type Params = Promise<{ q?: string; estado?: string; reinicio?: string }>;
 
 const ORDEN: Record<string, number> = { rojo: 0, amarillo: 1, verde: 2, ninguno: 3, morado: 4, negro: 5 };
-const sinTildes = (t: string) => t.toLocaleLowerCase("es").normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 export default async function Inicio({ searchParams }: { searchParams: Params }) {
   const sp = await searchParams;
@@ -35,12 +34,9 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
     lista = ambito.filter((p) => visibleEnVistaInicial(p.ev));
   } else {
     // Búsqueda en la cartera de la agencia: cualquier estado (pagados y extrajudiciales incluidos).
-    const qn = sinTildes(q);
     lista = ambito.filter((p) => {
       if (estado && !todosEstados && p.ev.estado !== estado) return false;
-      if (!qn) return true;
-      const texto = sinTildes(`${p.cliente.nombre} ${p.cliente.dni} ${p.codigo}`);
-      return qn.split(/\s+/).every((t) => texto.includes(t));
+      return coincideBusquedaPrestamo(p, q);
     });
   }
   lista.sort((a, b) => ORDEN[a.ev.color] - ORDEN[b.ev.color] || (a.ev.proximaCuota?.vencimiento ?? "9").localeCompare(b.ev.proximaCuota?.vencimiento ?? "9"));
@@ -154,8 +150,8 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
         </div>
         <form className="fila" role="search">
           <div className="campo">
-            <label htmlFor="q">Buscar cliente, DNI o código</label>
-            <input id="q" name="q" defaultValue={q} placeholder="Ej.: Quispe, 40523187, P-00003" style={{ minWidth: 280 }} autoComplete="off" />
+            <label htmlFor="q">Buscar cliente, RUC, DNI, representante o código</label>
+            <input id="q" name="q" defaultValue={q} placeholder="Ej.: 20141878477, Antenor Orrego, Peralta, 40523187" style={{ minWidth: 320 }} autoComplete="off" />
           </div>
           <div className="campo">
             <label htmlFor="estado">Estado</label>

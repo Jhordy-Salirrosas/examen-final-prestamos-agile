@@ -58,7 +58,7 @@ export default async function DetallePrestamo({
           <h1>Préstamo {p.codigo}</h1>
           <div className="fila" style={{ gap: 10, alignItems: "center" }}>
             <Badges ev={ev} />
-            <span className="muted">{p.cliente.nombre} · DNI {p.cliente.dni} · Agencia {p.agencia}</span>
+            <span className="muted">{p.cliente.nombre} · {p.cliente.tipoDocumento} {p.cliente.documento} · Agencia {p.agencia}</span>
           </div>
         </div>
         <div className="fila">
@@ -69,10 +69,31 @@ export default async function DetallePrestamo({
 
       <div className="grid2">
         <div className="panel">
-          <h2>Cliente</h2>
+          <h2>{p.cliente.tipo === "empresa" ? "Titular / Deudor (Empresa)" : "Cliente"}</h2>
           <dl className="dl">
-            <dt>Nombre (RENIEC)</dt><dd>{p.cliente.nombre}</dd>
-            <dt>DNI</dt><dd>{p.cliente.dni}</dd>
+            {p.cliente.tipo === "empresa" ? (
+              <>
+                <dt>Razón social (SUNAT)</dt><dd>{p.cliente.nombre}</dd>
+                <dt>RUC</dt><dd>{p.cliente.ruc}</dd>
+                {p.cliente.direccion && <><dt>Domicilio fiscal</dt><dd>{p.cliente.direccion}</dd></>}
+                {p.cliente.representante && (
+                  <>
+                    <dt>Representante legal (trazabilidad / firma)</dt>
+                    <dd>
+                      {p.cliente.representante.nombre} · DNI {p.cliente.representante.dni}
+                      {p.cliente.representante.cargo ? ` (${p.cliente.representante.cargo})` : ""}
+                      <span className="mini" style={{ display: "block" }}>Actúa en representación de la empresa (LGS arts. 12–13). No es deudor personal ni figura como adquirente en la factura electrónica.</span>
+                    </dd>
+                  </>
+                )}
+                <dt>Comprobante de pagos</dt><dd>Factura Electrónica (serie F) a la empresa</dd>
+              </>
+            ) : (
+              <>
+                <dt>Nombre (RENIEC)</dt><dd>{p.cliente.nombre}</dd>
+                <dt>DNI</dt><dd>{p.cliente.dni}</dd>
+              </>
+            )}
             <dt>Situación</dt>
             <dd>
               {cliente.estado === "moroso" ? <span className="etiqueta e-moroso">Moroso</span>
