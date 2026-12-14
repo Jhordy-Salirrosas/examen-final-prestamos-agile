@@ -7,19 +7,23 @@ import { db } from "@/lib/db";
 import { esFechaValida, leerFecha, sumarDias } from "@/lib/fechas";
 import {
   aCentimos,
+  coincideRepresentante,
   DNI_VALIDO,
   MEDIOS_REGISTRO_DIRECTO,
+  mismoNombrePersona,
   nombreCompleto,
+  validarEstadoEmpresaSunat,
   validarRuc,
   validarTextoMonto,
   verificarIdentidad,
   type MedioPago,
   type PersonaReniec,
+  type RepresentanteLegal,
   type ResumenCliente,
 } from "@/lib/negocio";
 import { buscarPersona, mensajeError, otorgarPrestamo, registrarPago, resumenClientePorDni } from "@/lib/repositorio";
 import { abrirCaja, asegurarCajaSimulada, cerrarCaja, cerrarCajasAlCambiarFecha, DENOMINACIONES, registrarRemesa } from "@/lib/caja";
-import { consultarReniec, consultarSunat, detectarDiscrepanciaPadron, type DiscrepanciaIdentidad, type FuenteIdentidad } from "@/lib/reniec";
+import { consultarReniec, consultarSunat, detectarDiscrepanciaPadron, type DiscrepanciaIdentidad, type FuenteIdentidad, type FuenteRepresentantes } from "@/lib/reniec";
 import { COOKIE_SESION, crearToken, DURACION_SESION, firmarDatos, leerDatos, verificarClave } from "@/lib/auth";
 import { sembrar } from "@/lib/semilla";
 import { COOKIE_AGENCIA, COOKIE_FECHA, leerSesion, type Sesion } from "@/lib/sesion";
@@ -100,23 +104,41 @@ export async function fijarAgencia(formData: FormData) {
   redirect(volver.startsWith("/") && !volver.startsWith("//") ? volver : "/gerente");
 }
 
-// ---------------- RENIEC ----------------
+// ---------------- RENIEC y SUNAT ----------------
 
-/** SUNAT nombra a la persona natural como "APELLIDOS NOMBRES": se comparan las palabras, no el orden. */
-function mismoTitular(razonSocial: string, nombre: string): boolean {
-  const palabras = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/[^A-ZÑ]+/).filter(Boolean).sort().join(" ");
-  return palabras(razonSocial) === palabras(nombre);
+interface IdentidadFirmada {
+  persona: PersonaReniec;
+  fuente: FuenteIdentidad;
+  aviso?: string;
+  ruc?: string;
+  tipoRuc?: "10" | "20";
+  representanteVerificado?: boolean;
 }
-
-interface IdentidadFirmada { persona: PersonaReniec; fuente: FuenteIdentidad; aviso?: string; ruc?: string }
 
 export interface DatosRuc {
   numero: string;
-  dni: string;
+  tipo: "10" | "20";
+  dni?: string;
   verificadoSunat: boolean;
   razonSocial?: string;
+  estadoContribuyente?: string;
+  condicionContribuyente?: string;
   situacion?: string;
+  tipoContribuyente?: string;
+  actividadEconomica?: string;
+  direccion?: string;
+  endpoint?: "ruc/full" | "ruc";
+  camposApi?: string[];
+  representantes?: RepresentanteLegal[];
+  fuenteRepresentantes?: FuenteRepresentantes;
+  representanteCoincidente?: RepresentanteLegal;
   aviso?: string;
+}
+
+export interface ConsultaEmpresaRuc20 {
+  ok: boolean;
+  errores: string[];
+  ruc?: DatosRuc;
 }
 
 export interface ConsultaDni {
@@ -125,7 +147,7 @@ export interface ConsultaDni {
   fuente?: FuenteIdentidad;
   aviso?: string;
   discrepancia?: DiscrepanciaIdentidad;
-  /** Si se consultó un RUC 10: datos de SUNAT y DNI extraído (el cliente se unifica por ese DNI). */
+  /** Si se consultó un RUC 10 o RUC 20: datos de SUNAT y, para RUC 20, sus representantes legales. */
   ruc?: DatosRuc;
   persona?: {
     dni: string;
@@ -138,24 +160,133 @@ export interface ConsultaDni {
   cliente?: ResumenCliente & { prestamos: { codigo: string; capital: number; estado: string; agencia: string }[] };
 }
 
-/** Consulta el DNI en RENIEC (API Decolecta; padrón local solo si la API falla) y la situación del cliente. */
-export async function consultarDni(documento: string, forzarRespaldo = false, tipo: "DNI" | "RUC" = "DNI"): Promise<ConsultaDni> {
+/** Consulta una empresa por RUC 20 en SUNAT (Decolecta + representantes legales) antes de validar el DNI del representante. */
+export async function consultarEmpresaRuc20(documento: string, forzarRespaldo = false): Promise<ConsultaEmpresaRuc20> {
   const s = await exigir("asesor", true);
   if (typeof s === "string") return { ok: false, errores: [s] };
   documento = documento.trim();
+  const v = validarRuc(documento);
+  if ("error" in v) return { ok: false, errores: [v.error] };
+  if (v.tipo !== "20") return { ok: false, errores: ["Ingrese un RUC 20 (empresa / persona jurídica) de 11 dígitos."] };
+  const sunat = await consultarSunat(documento, { forzarRespaldo });
+  if (sunat.estado === "no_encontrado") return { ok: false, errores: [`El RUC ${documento} no figura en SUNAT.`] };
+  if (sunat.estado === "sin_verificar") {
+    return {
+      ok: false,
+      ruc: { numero: documento, tipo: "20", verificadoSunat: false, aviso: sunat.aviso },
+      errores: [
+        `No se pudo verificar el RUC ${documento} en SUNAT en línea (${sunat.aviso}). Para RUC 20 es obligatorio validar en línea a la empresa y a su propietario/representante legal.`,
+      ],
+    };
+  }
+  const ruc: DatosRuc = {
+    numero: documento,
+    tipo: "20",
+    verificadoSunat: true,
+    razonSocial: sunat.razonSocial,
+    estadoContribuyente: sunat.estadoContribuyente,
+    condicionContribuyente: sunat.condicionContribuyente,
+    situacion: sunat.situacion,
+    tipoContribuyente: sunat.tipoContribuyente,
+    actividadEconomica: sunat.actividadEconomica,
+    direccion: sunat.direccion,
+    endpoint: sunat.endpoint,
+    camposApi: sunat.camposApi,
+    representantes: sunat.representantes,
+    fuenteRepresentantes: sunat.fuenteRepresentantes,
+  };
+  const errores = validarEstadoEmpresaSunat(sunat.estadoContribuyente, sunat.condicionContribuyente);
+  if (sunat.representantes.length === 0) {
+    errores.push(
+      `No se encontró propietario ni representante legal verificable en SUNAT para ${sunat.razonSocial} (RUC ${documento}). Por seguridad no se puede continuar sin acreditar oficialmente al titular.`,
+    );
+  }
+  return { ok: errores.length === 0, errores, ruc };
+}
+
+/** Consulta el DNI (o RUC 10 / RUC 20 + DNI del representante) en SUNAT/RENIEC y la situación del cliente. */
+export async function consultarDni(
+  documento: string,
+  forzarRespaldo = false,
+  tipo: "DNI" | "RUC" | "RUC20" = "DNI",
+  dniRepresentante = "",
+): Promise<ConsultaDni> {
+  const s = await exigir("asesor", true);
+  if (typeof s === "string") return { ok: false, errores: [s] };
+  documento = documento.trim();
+  dniRepresentante = dniRepresentante.trim();
   let dni = documento;
   let ruc: DatosRuc | undefined;
-  if (tipo === "RUC") {
-    // RUC 10 = persona natural: se valida en SUNAT y se extrae el DNI (8 dígitos centrales), que identifica al cliente.
+  const erroresPrevios: string[] = [];
+
+  if (tipo === "RUC" || tipo === "RUC20") {
     const v = validarRuc(documento);
     if ("error" in v) return { ok: false, errores: [v.error] };
-    const sunat = await consultarSunat(documento, { forzarRespaldo });
-    if (sunat.estado === "no_encontrado") return { ok: false, errores: [`El RUC ${documento} no figura en SUNAT.`] };
-    dni = v.dni;
-    ruc = sunat.estado === "encontrado"
-      ? { numero: documento, dni, verificadoSunat: true, razonSocial: sunat.razonSocial, situacion: sunat.situacion }
-      : { numero: documento, dni, verificadoSunat: false, aviso: sunat.aviso };
-  } else if (!DNI_VALIDO.test(dni)) return { ok: false, errores: ["El DNI debe tener exactamente 8 dígitos."] };
+    if (v.tipo === "10") {
+      if (tipo === "RUC20") return { ok: false, errores: ["El número ingresado corresponde a un RUC 10 (persona natural), no a un RUC 20 (empresa)."] };
+      // RUC 10 = persona natural: se valida en SUNAT y se extrae el DNI (8 dígitos centrales), que identifica al cliente.
+      const sunat = await consultarSunat(documento, { forzarRespaldo });
+      if (sunat.estado === "no_encontrado") return { ok: false, errores: [`El RUC ${documento} no figura en SUNAT.`] };
+      dni = v.dni;
+      ruc = sunat.estado === "encontrado"
+        ? {
+            numero: documento,
+            tipo: "10",
+            dni,
+            verificadoSunat: true,
+            razonSocial: sunat.razonSocial,
+            estadoContribuyente: sunat.estadoContribuyente,
+            condicionContribuyente: sunat.condicionContribuyente,
+            situacion: sunat.situacion,
+            endpoint: sunat.endpoint,
+            camposApi: sunat.camposApi,
+          }
+        : { numero: documento, tipo: "10", dni, verificadoSunat: false, aviso: sunat.aviso };
+    } else {
+      // RUC 20 = empresa: requiere validar empresa en SUNAT, propietario/representante legal y coincidencia con su DNI en RENIEC.
+      if (!DNI_VALIDO.test(dniRepresentante)) {
+        return { ok: false, errores: ["Ingrese el DNI de 8 dígitos del propietario o representante legal de la empresa."] };
+      }
+      const sunat = await consultarSunat(documento, { forzarRespaldo });
+      if (sunat.estado === "no_encontrado") return { ok: false, errores: [`El RUC ${documento} no figura en SUNAT.`] };
+      if (sunat.estado === "sin_verificar") {
+        return {
+          ok: false,
+          ruc: { numero: documento, tipo: "20", dni: dniRepresentante, verificadoSunat: false, aviso: sunat.aviso },
+          errores: [
+            `No se pudo verificar el RUC ${documento} en SUNAT en línea (${sunat.aviso}). Para RUC 20 es obligatorio validar en línea a la empresa y a su propietario/representante legal.`,
+          ],
+        };
+      }
+      dni = dniRepresentante;
+      ruc = {
+        numero: documento,
+        tipo: "20",
+        dni,
+        verificadoSunat: true,
+        razonSocial: sunat.razonSocial,
+        estadoContribuyente: sunat.estadoContribuyente,
+        condicionContribuyente: sunat.condicionContribuyente,
+        situacion: sunat.situacion,
+        tipoContribuyente: sunat.tipoContribuyente,
+        actividadEconomica: sunat.actividadEconomica,
+        direccion: sunat.direccion,
+        endpoint: sunat.endpoint,
+        camposApi: sunat.camposApi,
+        representantes: sunat.representantes,
+        fuenteRepresentantes: sunat.fuenteRepresentantes,
+      };
+      erroresPrevios.push(...validarEstadoEmpresaSunat(sunat.estadoContribuyente, sunat.condicionContribuyente));
+      if (sunat.representantes.length === 0) {
+        erroresPrevios.push(
+          `No se encontró propietario ni representante legal verificable en SUNAT para ${sunat.razonSocial} (RUC ${documento}). Por seguridad no se puede aprobar el préstamo sin validar oficialmente al representante.`,
+        );
+      }
+    }
+  } else if (!DNI_VALIDO.test(dni)) {
+    return { ok: false, errores: ["El DNI debe tener exactamente 8 dígitos."] };
+  }
+
   const sql = db();
   const r = await consultarReniec(sql, dni, { forzarRespaldo });
   if (r.estado === "no_encontrado")
@@ -165,16 +296,32 @@ export async function consultarDni(documento: string, forzarRespaldo = false, ti
       aviso: r.aviso,
       ruc,
       errores: [
-        (ruc ? `DNI ${dni} (extraído del RUC): ` : "") +
+        ...erroresPrevios,
+        (ruc ? (ruc.tipo === "20" ? `DNI ${dni} (representante legal): ` : `DNI ${dni} (extraído del RUC): `) : "") +
           (r.fuente === "reniec" ? "El DNI no figura en RENIEC." : "El DNI no figura en el padrón local de respaldo."),
       ],
     };
   const persona = r.persona;
-  const errores: string[] = [];
+  const errores: string[] = [...erroresPrevios];
   let discrepancia: DiscrepanciaIdentidad | undefined;
   if (persona.fallecido) errores.push("RENIEC registra a la persona como FALLECIDA: no se puede otorgar el préstamo.");
-  if (ruc?.razonSocial && !mismoTitular(ruc.razonSocial, nombreCompleto(persona)))
+  if (ruc?.tipo === "10" && ruc.razonSocial && !mismoNombrePersona(ruc.razonSocial, nombreCompleto(persona))) {
     errores.push(`El titular del RUC en SUNAT (${ruc.razonSocial}) no coincide con el DNI en RENIEC (${nombreCompleto(persona)}).`);
+  }
+  if (ruc?.tipo === "20" && ruc.representantes && ruc.representantes.length > 0) {
+    const coincidente = ruc.representantes.find((rep) => coincideRepresentante(rep, dni, nombreCompleto(persona)));
+    if (coincidente) {
+      ruc.representanteCoincidente = coincidente;
+    } else {
+      const registrados = ruc.representantes
+        .slice(0, 5)
+        .map((rep) => `${rep.nombre} (${rep.cargo})`)
+        .join("; ");
+      errores.push(
+        `El DNI ${dni} (${nombreCompleto(persona)}) no corresponde al propietario ni a ningún representante legal registrado de ${ruc.razonSocial} (RUC ${ruc.numero}). Representante(s) registrado(s): ${registrados}.`,
+      );
+    }
+  }
   if (r.fuente === "local") errores.push(...verificarIdentidad(persona, s.hoy).filter((e) => !/FALLECID/i.test(e)));
   if (r.fuente === "reniec") {
     const enPadron = await buscarPersona(sql, dni);
@@ -203,9 +350,23 @@ export async function consultarDni(documento: string, forzarRespaldo = false, ti
     c.delete(COOKIE_RENIEC);
   } else {
     // Se guarda la identidad consultada (firmada) para no volver a consultar la API al registrar.
-    c.set(COOKIE_RENIEC, firmarDatos({ persona, fuente: r.fuente, aviso: r.aviso, ruc: ruc?.numero } satisfies IdentidadFirmada, 60 * 30), {
-      path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30,
-    });
+    c.set(
+      COOKIE_RENIEC,
+      firmarDatos(
+        {
+          persona,
+          fuente: r.fuente,
+          aviso: r.aviso,
+          ruc: ruc?.numero,
+          tipoRuc: ruc?.tipo,
+          representanteVerificado: ruc?.tipo === "20" ? Boolean(ruc.representanteCoincidente) : undefined,
+        } satisfies IdentidadFirmada,
+        60 * 30,
+      ),
+      {
+        path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30,
+      },
+    );
   }
   return {
     ok: errores.length === 0,
@@ -235,17 +396,41 @@ export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Pr
   const s = await exigir("asesor", true);
   if (typeof s === "string") return { errores: [s] };
   const tipo = String(formData.get("tipo_documento"));
-  if (tipo !== "DNI" && tipo !== "RUC") return { errores: ["Documento rechazado: solo se presta a nacionales (peruanos) con DNI vigente o RUC 10 (persona natural). No se acepta carné de extranjería, pasaporte ni extranjeros no domiciliados."] };
+  if (tipo !== "DNI" && tipo !== "RUC" && tipo !== "RUC20") {
+    return {
+      errores: [
+        "Documento rechazado: solo se presta a nacionales (peruanos) con DNI vigente, RUC 10 (persona natural) o RUC 20 (empresa acreditando al propietario/representante legal con DNI). No se acepta carné de extranjería ni pasaporte.",
+      ],
+    };
+  }
   const documento = String(formData.get("documento") ?? "").trim();
   let dni = documento;
   if (tipo === "RUC") {
     const v = validarRuc(documento);
     if ("error" in v) return { errores: [v.error] };
+    if (v.tipo !== "10") return { errores: ["Seleccione RUC 20 (empresa) y valide el DNI del propietario o representante legal."] };
     dni = v.dni; // el cliente se unifica por el DNI contenido en el RUC 10 (mismo cupo y mismos bloqueos)
-  } else if (!DNI_VALIDO.test(dni)) return { errores: ["El DNI debe tener exactamente 8 dígitos."] };
+  } else if (tipo === "RUC20") {
+    const v = validarRuc(documento);
+    if ("error" in v) return { errores: [v.error] };
+    if (v.tipo !== "20") return { errores: ["El número ingresado no corresponde a un RUC 20 (empresa)."] };
+    dni = String(formData.get("dni_representante") ?? "").trim();
+    if (!DNI_VALIDO.test(dni)) return { errores: ["Ingrese el DNI de 8 dígitos del propietario o representante legal."] };
+  } else if (!DNI_VALIDO.test(dni)) {
+    return { errores: ["El DNI debe tener exactamente 8 dígitos."] };
+  }
   const id_ = leerDatos<IdentidadFirmada>((await cookies()).get(COOKIE_RENIEC)?.value);
-  if (!id_ || id_.persona.dni !== dni || (tipo === "RUC" && id_.ruc !== documento))
-    return { errores: [tipo === "RUC" ? "Consulte el RUC en SUNAT/RENIEC antes de registrar el préstamo." : "Consulte el DNI en RENIEC antes de registrar el préstamo."] };
+  const ruc20Valido = tipo !== "RUC20" || (id_?.ruc === documento && id_?.tipoRuc === "20" && id_?.representanteVerificado === true);
+  if (!id_ || id_.persona.dni !== dni || (tipo === "RUC" && id_.ruc !== documento) || !ruc20Valido)
+    return {
+      errores: [
+        tipo === "RUC20"
+          ? "Consulte el RUC 20 en SUNAT y valide que el DNI del propietario/representante legal coincida antes de registrar el préstamo."
+          : tipo === "RUC"
+            ? "Consulte el RUC en SUNAT/RENIEC antes de registrar el préstamo."
+            : "Consulte el DNI en RENIEC antes de registrar el préstamo.",
+      ],
+    };
   const textoMonto = String(formData.get("monto") ?? "").trim();
   if (textoMonto === "") return { errores: ["Ingrese el monto del préstamo."] };
   if (!/^\d+([.,]\d{1,2})?$/.test(textoMonto))

@@ -2,7 +2,7 @@
 
 import { conRed, useEnvioUnico } from "../../componentes/envioUnico";
 import { useActionState, useMemo, useState, useTransition } from "react";
-import { consultarDni, crearPrestamo, type ConsultaDni } from "../../acciones";
+import { consultarDni, consultarEmpresaRuc20, crearPrestamo, type ConsultaDni, type ConsultaEmpresaRuc20 } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { formatoFecha } from "@/lib/fechas";
 import CampoFecha from "../../componentes/CampoFecha";
@@ -39,11 +39,14 @@ export default function FormNuevoPrestamo({
 }) {
   const [estado, accion, enviando] = useActionState(conRed(crearPrestamo), { errores: [] });
   const envioUnico = useEnvioUnico(enviando, estado, accion);
-  const [dniEnviado, setDniEnviado] = useState<string | null>(null);
-  const [tipo, setTipo] = useState("DNI");
+  const [claveEnviada, setClaveEnviada] = useState<string | null>(null);
+  const [tipo, setTipo] = useState<"DNI" | "RUC" | "RUC20">("DNI");
   const [dni, setDni] = useState("");
+  const [dniRep, setDniRep] = useState("");
+  const [empresa, setEmpresa] = useState<ConsultaEmpresaRuc20 | null>(null);
   const [consulta, setConsulta] = useState<ConsultaDni | null>(null);
   const [consultando, iniciar] = useTransition();
+  const [consultandoEmpresa, iniciarEmpresa] = useTransition();
   const [monto, setMonto] = useState("");
   const [plazo, setPlazo] = useState("6");
   const [fecha, setFecha] = useState<string | null>(hoy);
@@ -52,12 +55,26 @@ export default function FormNuevoPrestamo({
   const [caducidad, setCaducidad] = useState<string | null>(null);
   const [noCaduca, setNoCaduca] = useState(false);
 
-  const esRuc = tipo === "RUC";
+  const esRuc10 = tipo === "RUC";
+  const esRuc20 = tipo === "RUC20";
+  const esRuc = esRuc10 || esRuc20;
   const docAceptado = tipo === "DNI" || esRuc;
   const largoDoc = esRuc ? 11 : 8;
+  const claveActual = esRuc20 ? `${dni}:${dniRep}` : dni;
+
+  const consultarEmpresa = () =>
+    iniciarEmpresa(async () => {
+      setConsulta(null);
+      setEmpresa(await consultarEmpresaRuc20(dni, respaldo));
+    });
+
   const consultar = () =>
     iniciar(async () => {
-      setConsulta(await consultarDni(dni, respaldo, esRuc ? "RUC" : "DNI"));
+      const res = await consultarDni(dni, respaldo, tipo, esRuc20 ? dniRep : "");
+      setConsulta(res);
+      if (esRuc20 && res.ruc) {
+        setEmpresa({ ok: res.ok, errores: res.errores, ruc: res.ruc });
+      }
       setNacimiento(null);
       setCaducidad(null);
       setNoCaduca(false);
@@ -71,6 +88,7 @@ export default function FormNuevoPrestamo({
   }, [centimos, nPlazo, fecha]);
 
   const persona = consulta?.persona;
+  const rucMostrar = consulta?.ruc ?? empresa?.ruc;
   const cupo = consulta?.cliente?.cupoDisponible;
   // El monto máximo es el cupo real del cliente (tope de S/ 10 000 sumando todas las agencias).
   const maxMonto = cupo !== undefined ? Math.min(10000, cupo / 100) : 10000;
@@ -89,21 +107,33 @@ export default function FormNuevoPrestamo({
   }
 
   return (
-    <form onSubmit={(e) => { if (envioUnico(e)) setDniEnviado(dni); }}>
+    <form onSubmit={(e) => { if (envioUnico(e)) setClaveEnviada(claveActual); }}>
       <div className="grid2">
         <div className="panel">
           <h2>1. Identificación del cliente</h2>
           <div className="fila">
             <div className="campo">
               <label htmlFor="tipo_documento">Tipo de documento</label>
-              <select id="tipo_documento" name="tipo_documento" value={tipo} onChange={(e) => { setTipo(e.target.value); setDni(""); setConsulta(null); }}>
+              <select
+                id="tipo_documento"
+                name="tipo_documento"
+                value={tipo}
+                onChange={(e) => {
+                  setTipo(e.target.value as "DNI" | "RUC" | "RUC20");
+                  setDni("");
+                  setDniRep("");
+                  setEmpresa(null);
+                  setConsulta(null);
+                }}
+              >
                 <option value="DNI">DNI (peruano)</option>
                 <option value="RUC">RUC 10 (persona natural)</option>
+                <option value="RUC20">RUC 20 (empresa / representante legal)</option>
               </select>
-              <small>Solo peruanos: DNI vigente o RUC 10. RUC 20 (empresa), carné de extranjería y pasaporte no se atienden.</small>
+              <small>Solo peruanos: DNI vigente, RUC 10 (persona natural) o RUC 20 (empresa, validando el DNI del propietario/representante legal). Carné de extranjería y pasaporte no se atienden.</small>
             </div>
             <div className="campo">
-              <label htmlFor="dni">{esRuc ? "N.° de RUC" : "N.° de DNI"}</label>
+              <label htmlFor="dni">{esRuc20 ? "N.° de RUC 20" : esRuc10 ? "N.° de RUC 10" : "N.° de DNI"}</label>
               <input
                 id="dni"
                 name="documento"
@@ -111,39 +141,135 @@ export default function FormNuevoPrestamo({
                 maxLength={largoDoc}
                 value={dni}
                 onChange={(e) => {
-                  setDni(e.target.value.replace(/\D/g, ""));
+                  const limpio = e.target.value.replace(/\D/g, "");
+                  if (esRuc10 && limpio.startsWith("20")) setTipo("RUC20");
+                  else if (esRuc20 && limpio.startsWith("10")) setTipo("RUC");
+                  setDni(limpio);
+                  setEmpresa(null);
                   setConsulta(null);
                 }}
-                placeholder={esRuc ? "11 dígitos (10…)" : "8 dígitos"}
+                placeholder={esRuc20 ? "11 dígitos (20…)" : esRuc10 ? "11 dígitos (10…)" : "8 dígitos"}
                 disabled={!docAceptado}
               />
             </div>
-            <button type="button" onClick={consultar} disabled={!docAceptado || dni.length !== largoDoc || consultando}>
-              {consultando ? "Consultando…" : esRuc ? "Consultar SUNAT y RENIEC" : "Consultar RENIEC"}
-            </button>
+            {esRuc20 ? (
+              <button type="button" onClick={consultarEmpresa} disabled={dni.length !== 11 || consultandoEmpresa || consultando}>
+                {consultandoEmpresa ? "Consultando…" : "Consultar empresa (SUNAT)"}
+              </button>
+            ) : (
+              <button type="button" onClick={consultar} disabled={!docAceptado || dni.length !== largoDoc || consultando}>
+                {consultando ? "Consultando…" : esRuc10 ? "Consultar SUNAT y RENIEC" : "Consultar RENIEC"}
+              </button>
+            )}
           </div>
+          {esRuc20 && (
+            <div className="fila" style={{ marginTop: 8 }}>
+              <div className="campo">
+                <label htmlFor="dni_representante">DNI del propietario / representante legal</label>
+                <input
+                  id="dni_representante"
+                  name="dni_representante"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={dniRep}
+                  onChange={(e) => {
+                    setDniRep(e.target.value.replace(/\D/g, ""));
+                    setConsulta(null);
+                  }}
+                  placeholder="8 dígitos"
+                />
+                <small>Debe coincidir con el propietario o representante legal registrado en SUNAT para este RUC 20.</small>
+              </div>
+              <button
+                type="button"
+                onClick={consultar}
+                disabled={dni.length !== 11 || dniRep.length !== 8 || consultando || consultandoEmpresa}
+              >
+                {consultando ? "Validando…" : "Validar DNI en RENIEC"}
+              </button>
+            </div>
+          )}
           <label className="check" style={{ marginTop: 6, fontSize: 12.5 }}>
-            <input type="checkbox" checked={respaldo} onChange={(e) => { setRespaldo(e.target.checked); setConsulta(null); }} />
+            <input type="checkbox" checked={respaldo} onChange={(e) => { setRespaldo(e.target.checked); setEmpresa(null); setConsulta(null); }} />
             <span className="muted">Simular falla de la API RENIEC (usar el padrón local de respaldo, para la demostración)</span>
           </label>
           {consulta?.aviso && (
             <div className="alerta warn" data-testid="aviso-respaldo"><b>Padrón local de respaldo.</b> {consulta.aviso}</div>
           )}
-          {esRuc && dni.length >= 2 && !dni.startsWith("10") && (
+          {esRuc && dni.length >= 2 && !dni.startsWith("10") && !dni.startsWith("20") && (
             <div className="alerta error" role="alert" data-testid="rechazo-ruc">
-              <b>{dni.startsWith("20") ? "RUC 20 (persona jurídica) rechazado." : "Serie de RUC no admitida."}</b> Solo se presta a personas
-              naturales: DNI o RUC serie 10 (contiene el DNI del titular).
+              <b>Serie de RUC no admitida.</b> Solo se atiende RUC serie 10 (persona natural) o serie 20 (empresa / persona jurídica).
             </div>
           )}
-          {consulta?.ruc && (
-            <div className={`alerta ${consulta.ruc.verificadoSunat ? "ok" : "warn"}`} data-testid="datos-ruc">
-              <b>RUC {consulta.ruc.numero}</b> → DNI <b>{consulta.ruc.dni}</b>{" "}
-              {consulta.ruc.verificadoSunat
-                ? <>· SUNAT: {consulta.ruc.razonSocial}{consulta.ruc.situacion ? ` (${consulta.ruc.situacion})` : ""}</>
-                : <>· {consulta.ruc.aviso}</>}
+          {rucMostrar && rucMostrar.tipo === "10" && (
+            <div className={`alerta ${rucMostrar.verificadoSunat ? "ok" : "warn"}`} data-testid="datos-ruc">
+              <b>RUC {rucMostrar.numero}</b> → DNI <b>{rucMostrar.dni}</b>{" "}
+              {rucMostrar.verificadoSunat
+                ? <>· SUNAT: {rucMostrar.razonSocial}{rucMostrar.situacion ? ` (${rucMostrar.situacion})` : ""}</>
+                : <>· {rucMostrar.aviso}</>}
               <div className="muted" style={{ marginTop: 4 }}>El cliente se unifica por su DNI: el RUC 10 comparte el mismo tope de S/ 10 000 y los mismos bloqueos.</div>
             </div>
           )}
+          {rucMostrar && rucMostrar.tipo === "20" && (
+            <div
+              className={`alerta ${
+                rucMostrar.verificadoSunat &&
+                (!rucMostrar.estadoContribuyente || rucMostrar.estadoContribuyente === "ACTIVO") &&
+                (!rucMostrar.condicionContribuyente || rucMostrar.condicionContribuyente === "HABIDO") &&
+                (rucMostrar.representantes?.length ?? 0) > 0
+                  ? "ok"
+                  : "warn"
+              }`}
+              data-testid="datos-ruc"
+              data-endpoint={rucMostrar.endpoint ?? ""}
+              data-campos-api={rucMostrar.camposApi?.join(",") ?? ""}
+            >
+              <div>
+                <b>RUC {rucMostrar.numero}</b>{" "}
+                {rucMostrar.verificadoSunat
+                  ? <>· <b>{rucMostrar.razonSocial}</b>{rucMostrar.situacion ? ` (${rucMostrar.situacion})` : ""}</>
+                  : <>· {rucMostrar.aviso}</>}
+              </div>
+              {rucMostrar.tipoContribuyente && (
+                <div className="muted" style={{ marginTop: 2 }}>
+                  {rucMostrar.tipoContribuyente}{rucMostrar.actividadEconomica ? ` · ${rucMostrar.actividadEconomica}` : ""}
+                </div>
+              )}
+              {rucMostrar.representantes && rucMostrar.representantes.length > 0 && (
+                <div style={{ marginTop: 6 }} data-testid="lista-representantes">
+                  <b>Propietario / Representante(s) legal(es) registrado(s):</b>
+                  <ul style={{ margin: "4px 0 0 18px" }}>
+                    {rucMostrar.representantes.map((rep) => {
+                      const esMatch = rucMostrar.representanteCoincidente?.nombre === rep.nombre && rucMostrar.representanteCoincidente?.cargo === rep.cargo;
+                      return (
+                        <li key={`${rep.nombre}-${rep.cargo}`}>
+                          <b>{rep.nombre}</b> — {rep.cargo}
+                          {rep.dni ? <> · DNI {rep.dni}</> : null}
+                          {rep.desde ? <> (desde {rep.desde})</> : null}
+                          {esMatch && <> <span className="etiqueta e-vigente">Verificado</span></>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+              {rucMostrar.representanteCoincidente && (
+                <div style={{ marginTop: 6 }} data-testid="representante-verificado">
+                  <b>Coincidencia confirmada:</b> el DNI <b>{rucMostrar.dni}</b> corresponde a{" "}
+                  <b>{rucMostrar.representanteCoincidente.nombre}</b> ({rucMostrar.representanteCoincidente.cargo}).
+                </div>
+              )}
+              <div className="muted" style={{ marginTop: 4 }}>
+                {rucMostrar.fuenteRepresentantes === "decolecta"
+                  ? "Datos fiscales y representantes obtenidos de SUNAT (API Decolecta)."
+                  : rucMostrar.fuenteRepresentantes === "sunat_publico"
+                    ? "Datos fiscales: SUNAT (API Decolecta). Representantes legales: directorio público SUNAT (Decolecta no expone representantes)."
+                    : "Datos fiscales: SUNAT (API Decolecta)."}
+                {" "}El crédito se registra a nombre del representante legal verificado (mismo tope de S/ 10 000 y mismos bloqueos).
+              </div>
+            </div>
+          )}
+          {!consulta && empresa && empresa.errores.length > 0 && <Errores errores={empresa.errores} />}
           {consulta && !persona && <Errores errores={consulta.errores} />}
           {persona && (
             <>
@@ -205,7 +331,7 @@ export default function FormNuevoPrestamo({
               <label className="check" style={{ marginTop: 8 }}>
                 <input type="checkbox" name="verificado" required />
                 <span>
-                  Verifiqué el <b>DNI físico</b> del cliente: la foto corresponde a la persona y el nombre coincide exactamente con el mostrado.
+                  Verifiqué el <b>DNI físico</b> del {esRuc20 ? "propietario / representante legal" : "cliente"}: la foto corresponde a la persona y el nombre coincide exactamente con el mostrado.
                 </span>
               </label>
               <div className="fila" style={{ marginTop: 10 }}>
@@ -257,7 +383,7 @@ export default function FormNuevoPrestamo({
               <b>{soles(plan.reduce((s, c) => s + c.cuota, 0))}</b> · Intereses {soles(plan.reduce((s, c) => s + c.interes, 0))}
             </div>
           )}
-          {dniEnviado === dni && <Errores errores={estado.errores} />}
+          {claveEnviada === claveActual && <Errores errores={estado.errores} />}
           <button type="submit" disabled={enviando || !docAceptado || !persona || !consulta?.ok || avisosDni.length > 0 || sinCupo || excedeCupo}>
             {enviando ? "Registrando…" : "Registrar préstamo y generar cronograma"}
           </button>

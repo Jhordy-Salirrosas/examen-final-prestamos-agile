@@ -361,22 +361,75 @@ export function nombreCompleto(p: Pick<PersonaReniec, "nombres" | "apellido_pate
 export const DNI_VALIDO = /^\d{8}$/;
 export const RUC_VALIDO = /^\d{11}$/;
 
+export type ResultadoValidarRuc =
+  | { tipo: "10"; dni: string }
+  | { tipo: "20" }
+  | { error: string };
+
+export interface RepresentanteLegal {
+  nombre: string;
+  cargo: string;
+  desde?: string;
+  dni?: string;
+}
+
+/** Normaliza un nombre para compararlo entre SUNAT ("APELLIDOS NOMBRES") y RENIEC ("NOMBRES APELLIDOS") sin depender de tildes ni orden. */
+export function normalizarPalabrasNombre(texto: string): string[] {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter(Boolean)
+    .sort();
+}
+
+/** Compara dos nombres de persona natural ignorando orden, tildes y signos (requiere al menos 2 palabras). */
+export function mismoNombrePersona(a: string, b: string): boolean {
+  const pa = normalizarPalabrasNombre(a);
+  const pb = normalizarPalabrasNombre(b);
+  return pa.length >= 2 && pa.length === pb.length && pa.every((p, i) => p === pb[i]);
+}
+
+/** Verifica si el DNI (y su nombre exacto en RENIEC) corresponde al propietario o representante legal registrado. */
+export function coincideRepresentante(
+  rep: Pick<RepresentanteLegal, "nombre" | "dni">,
+  dni: string,
+  nombreReniec: string,
+): boolean {
+  const repDni = rep.dni?.replace(/\D/g, "") ?? "";
+  if (DNI_VALIDO.test(repDni)) return repDni === dni;
+  return Boolean(rep.nombre) && mismoNombrePersona(rep.nombre, nombreReniec);
+}
+
+/** Verifica que una empresa (RUC 20) figure ACTIVO y HABIDO en SUNAT. */
+export function validarEstadoEmpresaSunat(estado?: string, condicion?: string): string[] {
+  const errores: string[] = [];
+  const e = (estado ?? "").trim().toUpperCase();
+  const c = (condicion ?? "").trim().toUpperCase();
+  if (e && e !== "ACTIVO") {
+    errores.push(`La empresa figura con estado "${e}" en SUNAT (solo se atienden empresas en estado ACTIVO).`);
+  }
+  if (c && c !== "HABIDO") {
+    errores.push(`La empresa figura con condición "${c}" en SUNAT (solo se atienden empresas en condición HABIDO).`);
+  }
+  return errores;
+}
+
 /**
- * RUC de SUNAT: solo se atiende a personas naturales (serie 10 = 10 + DNI + dígito verificador).
- * La serie 20 es de personas jurídicas (empresas) y se rechaza. Devuelve el DNI contenido en el RUC 10.
+ * RUC de SUNAT: se atiende serie 10 (persona natural: 10 + DNI + dígito verificador) y serie 20 (empresa / persona
+ * jurídica, validando a su propietario o representante legal con DNI). Otras series (15, 17) se rechazan.
  */
-export function validarRuc(ruc: string): { dni: string } | { error: string } {
+export function validarRuc(ruc: string): ResultadoValidarRuc {
   if (!RUC_VALIDO.test(ruc)) return { error: "El RUC debe tener exactamente 11 dígitos." };
-  if (ruc.startsWith("20"))
-    return { error: "RUC 20 (persona jurídica / empresa) rechazado: solo se presta a personas naturales (RUC 10 o DNI)." };
-  if (!ruc.startsWith("10"))
-    return { error: "Solo se acepta RUC de persona natural (serie 10). Otras series (15, 17, 20) no se atienden." };
+  if (!ruc.startsWith("10") && !ruc.startsWith("20"))
+    return { error: "Solo se acepta RUC de persona natural (serie 10) o empresa (serie 20). Otras series (15, 17) no se atienden." };
   const pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
   const suma = pesos.reduce((s, p, i) => s + p * Number(ruc[i]), 0);
   const r = 11 - (suma % 11);
   const verificador = r === 10 ? 0 : r === 11 ? 1 : r;
   if (verificador !== Number(ruc[10])) return { error: "RUC inválido: el dígito verificador no corresponde." };
-  return { dni: ruc.slice(2, 10) };
+  return ruc.startsWith("10") ? { tipo: "10", dni: ruc.slice(2, 10) } : { tipo: "20" };
 }
 
 /** Verifica la identidad del cliente contra el padrón: nacional, DNI vigente y no fallecido. */

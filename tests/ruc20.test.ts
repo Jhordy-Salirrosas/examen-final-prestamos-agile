@@ -1,0 +1,189 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  coincideRepresentante,
+  mismoNombrePersona,
+  validarEstadoEmpresaSunat,
+  validarRuc,
+  type RepresentanteLegal,
+} from "@/lib/negocio";
+import {
+  consultarSunat,
+  extraerRepresentantesDecolecta,
+  parsearRepresentantesDatosPeru,
+} from "@/lib/reniec";
+
+const HTML_UPAO = `
+<h2>Representantes Legales</h2>
+<table>
+  <tr><th>Nombre</th><th>Cargo</th><th>Desde</th></tr>
+  <tr>
+    <td><a href="/ejecutivos-1.php"> PERALTA CHAVEZ FELICITA YOLANDA <span class="badge">5 empresas</span></a></td>
+    <td>REPRESENTANTE DE UNIVERSIDADES</td>
+    <td>18 DE NOVIEMBRE DE 2015</td>
+  </tr>
+  <tr>
+    <td><a href="/ejecutivos-2.php"> ALARCON VASQUEZ ENRIQUE <span class="badge">2 empresas</span></a></td>
+    <td>APODERADO</td>
+    <td>24 DE AGOSTO DE 2022</td>
+  </tr>
+</table>
+`;
+
+const HTML_EIRL = `
+<h3>Representantes Legales</h3>
+<table>
+  <tr><th>Nombre</th><th>Cargo</th><th>Desde</th></tr>
+  <tr>
+    <td><span>QUI&Ntilde;ONES PE&Ntilde;A JOS&Eacute;</span></td>
+    <td>TITULAR-GERENTE</td>
+    <td>4 DE MAYO DE 2022</td>
+  </tr>
+</table>
+`;
+
+describe("RUC 20: validación de formato, dígito verificador y estado SUNAT", () => {
+  it("acepta RUC 20 reales con dígito verificador válido (UPAO, Rextie, Supermercados Peruanos)", () => {
+    expect(validarRuc("20141878477")).toEqual({ tipo: "20" });
+    expect(validarRuc("20601030013")).toEqual({ tipo: "20" });
+    expect(validarRuc("20100070970")).toEqual({ tipo: "20" });
+  });
+
+  it("rechaza RUC 20 con dígito verificador inválido, longitud incorrecta o series no admitidas", () => {
+    expect(validarRuc("20141878470")).toMatchObject({ error: expect.stringMatching(/verificador/) });
+    expect(validarRuc("2014187847")).toMatchObject({ error: expect.stringMatching(/11 dígitos/) });
+    expect(validarRuc("201418784771")).toMatchObject({ error: expect.stringMatching(/11 dígitos/) });
+    expect(validarRuc("17141878477")).toMatchObject({ error: expect.stringMatching(/serie 20/) });
+  });
+
+  it("exige estado ACTIVO y condición HABIDO para empresas RUC 20", () => {
+    expect(validarEstadoEmpresaSunat("ACTIVO", "HABIDO")).toEqual([]);
+    expect(validarEstadoEmpresaSunat("BAJA DEFINITIVA", "HABIDO")[0]).toMatch(/BAJA DEFINITIVA/);
+    expect(validarEstadoEmpresaSunat("ACTIVO", "NO HABIDO")[0]).toMatch(/NO HABIDO/);
+    expect(validarEstadoEmpresaSunat("SUSPENSION TEMPORAL", "NO HALLADO")).toHaveLength(2);
+  });
+});
+
+describe("RUC 20: coincidencia de propietario / representante legal con DNI en RENIEC", () => {
+  const repsUpao: RepresentanteLegal[] = [
+    { nombre: "PERALTA CHAVEZ FELICITA YOLANDA", cargo: "REPRESENTANTE DE UNIVERSIDADES", desde: "18 DE NOVIEMBRE DE 2015" },
+    { nombre: "ALARCON VASQUEZ ENRIQUE", cargo: "APODERADO", desde: "24 DE AGOSTO DE 2022" },
+  ];
+
+  it("acepta al representante legal de la UPAO cuando su nombre en RENIEC coincide (sin importar orden ni tildes)", () => {
+    expect(mismoNombrePersona("PERALTA CHAVEZ FELICITA YOLANDA", "FELÍCITA YOLANDA PERALTA CHÁVEZ")).toBe(true);
+    expect(repsUpao.some((r) => coincideRepresentante(r, "17935597", "FELÍCITA YOLANDA PERALTA CHÁVEZ"))).toBe(true);
+    expect(repsUpao.some((r) => coincideRepresentante(r, "18000001", "ENRIQUE ALARCÓN VÁSQUEZ"))).toBe(true);
+  });
+
+  it("impide suplantación: rechaza RUC de la UPAO con un DNI ajeno como si fuera propietario", () => {
+    expect(repsUpao.some((r) => coincideRepresentante(r, "45678912", "JOSÉ PEÑA ÑAUPARI"))).toBe(false);
+    expect(repsUpao.some((r) => coincideRepresentante(r, "70707070", "MARÍA JOSÉ SÁNCHEZ CÓRDOVA"))).toBe(false);
+    expect(repsUpao.some((r) => coincideRepresentante(r, "46027897", "PERALTA"))).toBe(false);
+  });
+
+  it("si la API expone el DNI del representante, exige coincidencia exacta del DNI", () => {
+    const repConDni: RepresentanteLegal = {
+      nombre: "PERALTA CHAVEZ FELICITA YOLANDA",
+      cargo: "REPRESENTANTE LEGAL",
+      dni: "17935597",
+    };
+    expect(coincideRepresentante(repConDni, "17935597", "FELICITA YOLANDA PERALTA CHAVEZ")).toBe(true);
+    expect(coincideRepresentante(repConDni, "45678912", "FELICITA YOLANDA PERALTA CHAVEZ")).toBe(false);
+  });
+
+  it("normaliza Ñ y tildes entre SUNAT y RENIEC", () => {
+    expect(mismoNombrePersona("QUIÑONES PEÑA JOSÉ", "JOSE QUINONES PENA")).toBe(true);
+  });
+});
+
+describe("Decolecta y parseo de representantes legales SUNAT", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.DECOLECTA_API_KEY;
+  });
+
+  it("no inventa campos cuando Decolecta devuelve el JSON estándar sin representantes", () => {
+    const decolectaReal = {
+      razon_social: "UNIVERSIDAD PRIVADA ANTENOR ORREGO",
+      numero_documento: "20141878477",
+      estado: "ACTIVO",
+      condicion: "HABIDO",
+      direccion: "AV. AMERICA SUR NRO. 3145",
+      tipo: "ASOCIACION",
+      actividad_economica: "ENSEÑANZA SUPERIOR",
+    };
+    expect(extraerRepresentantesDecolecta(decolectaReal)).toEqual([]);
+  });
+
+  it("extrae representantes si Decolecta los llegara a exponer", () => {
+    const conReps = {
+      razon_social: "EMPRESA DEMO S.A.C.",
+      representantes_legales: [
+        { nombre: "PÉREZ GARCÍA JUAN", cargo: "GERENTE GENERAL", numero_documento: "12345678", fecha_desde: "2020-01-01" },
+      ],
+    };
+    expect(extraerRepresentantesDecolecta(conReps)).toEqual([
+      { nombre: "PÉREZ GARCÍA JUAN", cargo: "GERENTE GENERAL", dni: "12345678", desde: "2020-01-01" },
+    ]);
+  });
+
+  it("parsea correctamente la tabla de representantes legales (limpia insignia 'N empresas' y entidades HTML)", () => {
+    expect(parsearRepresentantesDatosPeru(HTML_UPAO)).toEqual([
+      { nombre: "PERALTA CHAVEZ FELICITA YOLANDA", cargo: "REPRESENTANTE DE UNIVERSIDADES", desde: "18 DE NOVIEMBRE DE 2015" },
+      { nombre: "ALARCON VASQUEZ ENRIQUE", cargo: "APODERADO", desde: "24 DE AGOSTO DE 2022" },
+    ]);
+    expect(parsearRepresentantesDatosPeru(HTML_EIRL)).toEqual([
+      { nombre: "QUIÑONES PEÑA JOSÉ", cargo: "TITULAR-GERENTE", desde: "4 DE MAYO DE 2022" },
+    ]);
+  });
+
+  it("consultarSunat para RUC 20 intenta /ruc/full, cae a /ruc si /full falla y complementa representantes SUNAT", async () => {
+    process.env.DECOLECTA_API_KEY = "test-key-mock";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/v1/sunat/ruc/full")) {
+        return new Response(JSON.stringify({ message: "forbidden" }), { status: 403 });
+      }
+      if (url.includes("/v1/sunat/ruc?numero=20141878477")) {
+        return new Response(
+          JSON.stringify({
+            razon_social: "UNIVERSIDAD PRIVADA ANTENOR ORREGO",
+            numero_documento: "20141878477",
+            estado: "ACTIVO",
+            condicion: "HABIDO",
+            direccion: "AV. AMERICA SUR 3145",
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("buscador_empresas.php?buscar=20141878477")) {
+        return new Response(`<a href="/empresa-universidad-privada-antenor-orrego-20141878477.php">UPAO</a>`, { status: 200 });
+      }
+      if (url.includes("/empresa-universidad-privada-antenor-orrego-20141878477.php")) {
+        return new Response(HTML_UPAO, { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    });
+
+    const res = await consultarSunat("20141878477");
+    expect(res.estado).toBe("encontrado");
+    if (res.estado === "encontrado") {
+      expect(res.razonSocial).toBe("UNIVERSIDAD PRIVADA ANTENOR ORREGO");
+      expect(res.estadoContribuyente).toBe("ACTIVO");
+      expect(res.condicionContribuyente).toBe("HABIDO");
+      expect(res.endpoint).toBe("ruc");
+      expect(res.camposApi).toContain("razon_social");
+      expect(res.fuenteRepresentantes).toBe("sunat_publico");
+      expect(res.representantes).toHaveLength(2);
+      expect(res.representantes[0].nombre).toBe("PERALTA CHAVEZ FELICITA YOLANDA");
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("consultarSunat para RUC 20 inexistente devuelve no_encontrado", async () => {
+    process.env.DECOLECTA_API_KEY = "test-key-mock";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ message: "ruc no valido" }), { status: 422 }));
+    const res = await consultarSunat("20999999991");
+    expect(res).toEqual({ estado: "no_encontrado", fuente: "sunat" });
+  });
+});

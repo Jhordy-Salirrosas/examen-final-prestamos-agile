@@ -145,15 +145,17 @@ describe("fechas en formato dd/mm/aaaa y retroceso de fechas", () => {
   });
 });
 
-describe("RUC: 10 aceptado (extrae DNI), 20 rechazado", () => {
-  it("RUC 10 válido devuelve el DNI de 8 dígitos centrales", () => {
-    expect(validarRuc("10460278975")).toEqual({ dni: "46027897" });
+describe("RUC: 10 (persona natural) y 20 (empresa) aceptados; inválidos rechazados", () => {
+  it("RUC 10 válido devuelve tipo 10 y el DNI de 8 dígitos centrales", () => {
+    expect(validarRuc("10460278975")).toEqual({ tipo: "10", dni: "46027897" });
   });
-  it("RUC 20 (persona jurídica) se rechaza", () => {
-    expect(validarRuc("20100070970")).toMatchObject({ error: expect.stringMatching(/RUC 20/) });
+  it("RUC 20 válido (persona jurídica / empresa) devuelve tipo 20", () => {
+    expect(validarRuc("20100070970")).toEqual({ tipo: "20" });
+    expect(validarRuc("20141878477")).toEqual({ tipo: "20" });
   });
   it("dígito verificador incorrecto, otras series y largo inválido se rechazan", () => {
     expect(validarRuc("10460278970")).toMatchObject({ error: expect.stringMatching(/verificador/) });
+    expect(validarRuc("20141878470")).toMatchObject({ error: expect.stringMatching(/verificador/) });
     expect(validarRuc("15460278975")).toMatchObject({ error: expect.stringMatching(/serie 10/) });
     expect(validarRuc("1046027897")).toMatchObject({ error: expect.stringMatching(/11 dígitos/) });
   });
