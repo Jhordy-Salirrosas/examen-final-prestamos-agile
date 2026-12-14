@@ -246,3 +246,14 @@ describe("fechas fuera de rango (origen de la caja con año 0272)", () => {
     expect(leerFecha("16/02/2027")).toBe("2027-02-16");
   });
 });
+
+describe("Mercado Pago: referencia del pago", () => {
+  it("ida y vuelta de la referencia, y rechaza textos ajenos", async () => {
+    const { aReferencia, deReferencia } = await import("@/lib/mercadopago");
+    const r = { prestamoId: 12, agenciaId: 2, usuarioId: 5, monto: 17250 };
+    expect(aReferencia(r)).toBe("PCN-P12-A2-U5-M17250");
+    expect(deReferencia(aReferencia(r))).toEqual(r);
+    expect(deReferencia("LIBRE-123")).toBeNull();
+    expect(deReferencia("PCN-P12-A2-U5-M17250; drop")).toBeNull();
+  });
+});

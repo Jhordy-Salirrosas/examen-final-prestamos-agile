@@ -8,7 +8,7 @@ import { esFechaValida, leerFecha, sumarDias } from "@/lib/fechas";
 import {
   aCentimos,
   DNI_VALIDO,
-  MEDIOS_PAGO,
+  MEDIOS_REGISTRO_DIRECTO,
   nombreCompleto,
   validarRuc,
   validarTextoMonto,
@@ -289,7 +289,7 @@ export async function pagar(_: EstadoFormulario, formData: FormData): Promise<Es
   const s = await exigir("asesor", true);
   if (typeof s === "string") return { errores: [s] };
   const medio = String(formData.get("medio")) as MedioPago;
-  if (!MEDIOS_PAGO.includes(medio)) return { errores: ["Seleccione el medio de pago."] };
+  if (!MEDIOS_REGISTRO_DIRECTO.includes(medio)) return { errores: ["Aquí solo se registra efectivo: los pagos con Mercado Pago se registran solos al volver aprobados del checkout."] };
   // La agencia que cobra es la de la caja abierta del asesor.
   // La agencia que cobra es SIEMPRE la de la sesión del asesor (su caja abierta): no se elige en el formulario.
   const agenciaId = s.caja!.agencia_id;

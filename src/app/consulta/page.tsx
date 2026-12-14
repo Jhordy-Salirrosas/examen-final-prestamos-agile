@@ -5,9 +5,10 @@ import { soles } from "@/lib/negocio";
 import { cargarPrestamos } from "@/lib/repositorio";
 import { sesionAsesor } from "@/lib/sesion";
 import { Leyenda, TablaPrestamos } from "../componentes/ui";
+import { ETIQUETA_MEDIO } from "@/lib/negocio";
 
 const sinTildes = (t: string) => t.toLocaleLowerCase("es").normalize("NFD").replace(/[̀-ͯ]/g, "");
-const MEDIO: Record<string, string> = { efectivo: "Efectivo", yape: "Yape", transferencia: "Transferencia" };
+const MEDIO = ETIQUETA_MEDIO;
 
 /** Consulta y cobranza inter-agencia: búsqueda expresa por DNI, código o nombre en TODAS las agencias: refleja cobro interagencia. */
 export default async function Consulta({ searchParams }: { searchParams: Promise<{ q?: string }> }) {

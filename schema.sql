@@ -97,7 +97,7 @@ create table pagos (
   agencia_id      smallint not null references agencias(id),
   usuario_id      smallint not null references usuarios(id),
   fecha           date not null check (fecha between '2000-01-01' and '2100-12-31'),
-  medio           text not null check (medio in ('efectivo', 'yape', 'transferencia')),
+  medio           text not null check (medio in ('efectivo', 'yape', 'transferencia', 'mercadopago')),
   nro_operacion   text,
   monto           numeric(12,2) not null check (monto > 0),
   monto_mora      numeric(12,2) not null default 0,  -- en desuso: el sistema no cobra mora
@@ -109,6 +109,8 @@ create table pagos (
   check (medio = 'efectivo' or coalesce(nro_operacion, '') <> '')
 );
 create index on pagos (prestamo_id);
+-- Un pago de Mercado Pago (payment_id) solo se registra una vez.
+create unique index pagos_mercadopago_unico on pagos (nro_operacion) where medio = 'mercadopago';
 create index on pagos (agencia_id);
 
 -- Caja de la agencia (estilo Hermes): una por agencia y día. Se abre con el código de la
@@ -136,7 +138,7 @@ create table caja_movimientos (
   id           bigint generated always as identity primary key,
   caja_id      bigint not null references cajas(id) on delete cascade,
   tipo         text not null check (tipo in ('apertura', 'remesa_ingreso', 'remesa_salida', 'desembolso', 'cobro')),
-  medio        text not null default 'efectivo' check (medio in ('efectivo', 'yape', 'transferencia')),
+  medio        text not null default 'efectivo' check (medio in ('efectivo', 'yape', 'transferencia', 'mercadopago')),
   monto        numeric(12,2) not null check (monto > 0),
   referencia   text,
   prestamo_id  bigint references prestamos(id) on delete set null,

@@ -20,7 +20,7 @@ import {
   type PersonaReniec,
   type ResumenCliente,
 } from "./negocio";
-import { arqueoCaja } from "./negocio";
+import { arqueoCaja, ETIQUETA_MEDIO } from "./negocio";
 import { exigirCajaAbierta, insertarMovimiento, movimientosCaja } from "./caja";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -297,7 +297,7 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     const [bloqueo] = await q`select id from prestamos where id = ${d.prestamoId} for update`;
     if (!bloqueo) throw new ErrorNegocio(["El préstamo no existe."]);
     if (d.medio !== "efectivo" && !d.nroOperacion?.trim())
-      throw new ErrorNegocio([`Ingrese el número de operación de ${d.medio === "yape" ? "Yape" : "la transferencia"}.`]);
+      throw new ErrorNegocio([`Ingrese el número de operación (${ETIQUETA_MEDIO[d.medio]}).`]);
     const [reciente] = await q`
       select comprobante from pagos
       where prestamo_id = ${d.prestamoId} and monto = ${d.monto / 100} and medio = ${d.medio} and creado_en > now() - interval '20 seconds'`;

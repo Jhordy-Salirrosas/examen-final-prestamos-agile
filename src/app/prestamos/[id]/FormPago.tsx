@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
+import BotonMercadoPago from "./BotonMercadoPago";
 import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { conRed, useEnvioUnico } from "../../componentes/envioUnico";
@@ -21,7 +22,7 @@ export default function FormPago(props: {
   const envioUnico = useEnvioUnico(enviando, estado, accion);
   const [monto, setMonto] = useState("");
   const [medio, setMedio] = useState<MedioPago>("efectivo");
-  // Atajo elegido: al cambiar el medio se recalcula su monto (efectivo redondea a S/ 0.10; Yape/transferencia van exactos).
+  // Atajo elegido: al cambiar el medio se recalcula su monto (efectivo redondea a S/ 0.10; Mercado Pago va exacto).
   const [atajoElegido, setAtajoElegido] = useState<string | null>(null);
   const [montoEnviado, setMontoEnviado] = useState<string | null>(null);
   const ev = useMemo(() => evaluarPrestamo(plan, pagos, hoy), [plan, pagos, hoy]);
@@ -59,7 +60,7 @@ export default function FormPago(props: {
   const maxEfectivo = (efectivoRedondeado(ev.totalCancelar) / 100).toFixed(1);
 
   return (
-    <form onSubmit={(e) => { if (envioUnico(e)) setMontoEnviado(monto); }}>
+    <form onSubmit={(e) => { if (!esEfectivo) { e.preventDefault(); return; } if (envioUnico(e)) setMontoEnviado(monto); }}>
       <input type="hidden" name="prestamo" value={prestamoId} />
       <p className="muted" style={{ marginTop: 0 }}>
         El pago se aplica a la cuota vencida más antigua y luego a las siguientes; el excedente adelanta cuotas
@@ -96,7 +97,7 @@ export default function FormPago(props: {
             required
             value={monto}
             onChange={(e) => {
-              // Efectivo: máximo 1 decimal; Yape/transferencia: máximo 2. No se dejan escribir más.
+              // Efectivo: máximo 1 decimal; Mercado Pago: máximo 2. No se dejan escribir más.
               const v = e.target.value;
               if (decimalesDe(v) <= (esEfectivo ? 1 : 2)) {
                 setMonto(v);
@@ -108,13 +109,13 @@ export default function FormPago(props: {
             Máx. {soles(esEfectivo ? efectivoRedondeado(ev.totalCancelar) : ev.totalCancelar)} ·{" "}
             {esEfectivo
               ? "Efectivo: 1 decimal (múltiplos de S/ 0.10); céntimos sueltos de la cuota se redondean a favor del cliente."
-              : `${medio === "yape" ? "Yape" : "Transferencia"}: 2 decimales (S/ 0.01).`}
+              : "Mercado Pago: 2 decimales (S/ 0.01); el cliente paga en el checkout seguro de Mercado Pago."}
           </small>
         </div>
         <div className="campo">
           <span id="medio-etq">Medio de pago</span>
           <div className="medios" role="radiogroup" aria-labelledby="medio-etq">
-            {([["efectivo", "Efectivo"], ["yape", "Yape"], ["transferencia", "Transferencia"]] as const).map(([v, t]) => (
+            {([["efectivo", "Efectivo"], ["mercadopago", "Mercado Pago"]] as const).map(([v, t]) => (
               <label key={v}>
                 <input
                   type="radio"
@@ -133,12 +134,6 @@ export default function FormPago(props: {
             ))}
           </div>
         </div>
-        {medio !== "efectivo" && (
-          <div className="campo">
-            <label htmlFor="nro_operacion">N.° de operación</label>
-            <input id="nro_operacion" name="nro_operacion" required maxLength={30} placeholder={medio === "yape" ? "Código de Yape" : "N.° de transferencia"} />
-          </div>
-        )}
         <div className="campo">
           <label htmlFor="agencia-pago">Agencia que cobra</label>
           <input id="agencia-pago" value={`${agenciaCobra.nombre} · su caja abierta`} readOnly disabled data-testid="agencia-cobra" />
@@ -150,7 +145,7 @@ export default function FormPago(props: {
       <Errores errores={errores} />
       {residuo && (
         <div className="alerta warn" data-testid="aviso-residuo">
-          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En Yape/transferencia no hay
+          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En Mercado Pago no hay
           redondeo: cobre el monto exacto para no emitir otro comprobante por céntimos.{" "}
           <button type="button" className="sec chico" onClick={() => setMonto(((centimos + residuo.pendiente) / 100).toFixed(2))}>
             Cobrar {soles(centimos + residuo.pendiente)}
@@ -171,9 +166,13 @@ export default function FormPago(props: {
       )}
       {montoEnviado === monto && <Errores errores={estado.errores} />}
       {montoVacio && <p className="muted" data-testid="monto-vacio" style={{ margin: "6px 0" }}>Ingrese el monto a pagar (o use un atajo).</p>}
-      <button type="submit" disabled={enviando || montoVacio || errores.length > 0}>
-        {enviando ? "Registrando…" : "Registrar pago y emitir comprobante"}
-      </button>
+      {esEfectivo ? (
+        <button type="submit" disabled={enviando || montoVacio || errores.length > 0}>
+          {enviando ? "Registrando…" : "Registrar pago y emitir comprobante"}
+        </button>
+      ) : (
+        <BotonMercadoPago prestamoId={prestamoId} monto={monto} habilitado={!montoVacio && errores.length === 0} />
+      )}
     </form>
   );
 }

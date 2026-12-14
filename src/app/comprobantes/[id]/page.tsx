@@ -6,8 +6,9 @@ import { codigoPrestamo, obtenerComprobante } from "@/lib/repositorio";
 import { ETIQUETA_ESTADO, soles, type EstadoPrestamo } from "@/lib/negocio";
 import BotonImprimir from "../../componentes/BotonImprimir";
 import { sesionLectura } from "@/lib/sesion";
+import { ETIQUETA_MEDIO } from "@/lib/negocio";
 
-const MEDIO: Record<string, string> = { efectivo: "Efectivo", yape: "Yape", transferencia: "Transferencia bancaria" };
+const MEDIO = ETIQUETA_MEDIO;
 
 export default async function ComprobantePago({
   params,

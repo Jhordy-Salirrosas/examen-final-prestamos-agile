@@ -7,16 +7,17 @@ import { cargarPrestamos, type PrestamoCompleto } from "@/lib/repositorio";
 import { sesionLectura } from "@/lib/sesion";
 import { Badges } from "../../componentes/ui";
 import FormPago from "./FormPago";
+import { ETIQUETA_MEDIO } from "@/lib/negocio";
 
 const SITUACION: Record<string, string> = { pagada: "Pagada", parcial: "Pago parcial", pendiente: "Pendiente", vencida: "Vencida" };
-const MEDIO: Record<string, string> = { efectivo: "Efectivo", yape: "Yape", transferencia: "Transferencia" };
+const MEDIO = ETIQUETA_MEDIO;
 
 export default async function DetallePrestamo({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ nuevo?: string }>;
+  searchParams: Promise<{ nuevo?: string; mp?: string; msg?: string; reintentar?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -37,8 +38,25 @@ export default async function DetallePrestamo({
   const interagencia = !esGerente && p.agenciaId !== s.usuario.agencia_id;
   const volver = esGerente ? "/gerente" : interagencia ? "/consulta" : "/";
 
+  const reintentar = sp.reintentar?.startsWith("/api/mercadopago/retorno?") ? sp.reintentar : null;
   return (
     <>
+      {sp.mp === "pendiente" && (
+        <div className="alerta warn" role="status" data-testid="mp-retorno">
+          Mercado Pago: el pago quedó <b>pendiente</b>. No se registró nada todavía; vuelva a cobrar cuando el cliente lo complete.
+        </div>
+      )}
+      {sp.mp === "rechazado" && (
+        <div className="alerta error" role="alert" data-testid="mp-retorno">
+          Mercado Pago: el pago fue <b>rechazado o cancelado</b>. No se registró ningún cobro.
+        </div>
+      )}
+      {sp.mp === "error" && (
+        <div className="alerta error" role="alert" data-testid="mp-retorno">
+          {sp.msg ?? "No se pudo registrar el pago de Mercado Pago."}{" "}
+          {reintentar && <a href={reintentar}><b>Registrar pago aprobado</b></a>}
+        </div>
+      )}
       {sp.nuevo && (
         <div className="alerta ok">
           Préstamo registrado. Entregue al cliente su <Link href={`/prestamos/${p.id}/cronograma`}>cronograma de pagos</Link>.

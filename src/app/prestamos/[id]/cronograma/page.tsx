@@ -73,8 +73,8 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
         </table>
         </div>
         <p style={{ fontSize: 12, marginTop: 14 }}>
-          Puede pagar en cualquiera de nuestras agencias (Chimbote, Trujillo, Chiclayo, Piura y Tumbes) en efectivo, Yape o
-          transferencia, antes o el mismo día del vencimiento. Pasada la fecha, el cliente queda como moroso
+          Puede pagar en cualquiera de nuestras agencias (Chimbote, Trujillo, Chiclayo, Piura y Tumbes) en efectivo o con
+          Mercado Pago, antes o el mismo día del vencimiento. Pasada la fecha, el cliente queda como moroso
           (no se cobra mora, pero no podrá acceder a nuevos préstamos hasta ponerse al día). En efectivo se paga en múltiplos de
           S/ 0.10: los céntimos sueltos de una cuota se redondean a su favor. Puede adelantar cuotas;
           no hay refinanciamiento. Con un año de morosidad sin ningún abono la deuda pasa a cobranza extrajudicial (firma de abogados).

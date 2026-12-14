@@ -22,8 +22,17 @@ export const MULTIPLO_EFECTIVO = 10;
 export type Centimos = number;
 export type EstadoPrestamo = "vigente" | "moroso" | "extrajudicial" | "pagado";
 export type Color = "rojo" | "amarillo" | "verde" | "negro" | "morado" | "ninguno";
-export type MedioPago = "efectivo" | "yape" | "transferencia";
-export const MEDIOS_PAGO: MedioPago[] = ["efectivo", "yape", "transferencia"];
+export type MedioPago = "efectivo" | "yape" | "transferencia" | "mercadopago";
+export const MEDIOS_PAGO: MedioPago[] = ["efectivo", "yape", "transferencia", "mercadopago"];
+/** Medios que se registran directo en "Registrar pago". Mercado Pago se registra al volver aprobado del checkout;
+ *  Yape y transferencia ya no se ofrecen, pero se siguen leyendo en pagos antiguos. */
+export const MEDIOS_REGISTRO_DIRECTO: MedioPago[] = ["efectivo"];
+export const ETIQUETA_MEDIO: Record<string, string> = {
+  efectivo: "Efectivo",
+  yape: "Yape",
+  transferencia: "Transferencia",
+  mercadopago: "Mercado Pago",
+};
 
 export interface CuotaPlan {
   numero: number;
@@ -455,7 +464,7 @@ export interface Arqueo {
   remesasSalida: Centimos;
   desembolsos: Centimos;
   cobrosEfectivo: Centimos;
-  cobrosDigitales: Centimos; // Yape y transferencias: no entran al efectivo de la caja
+  cobrosDigitales: Centimos; // Mercado Pago (y Yape/transferencia antiguos): no entran al efectivo de la caja
   esperado: Centimos; // efectivo que debe haber en caja
 }
 

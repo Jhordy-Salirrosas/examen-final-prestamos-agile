@@ -74,7 +74,7 @@ export default async function CajaPage({ searchParams }: { searchParams: Promise
           <div className="panel separado">
             <h2>Movimientos del día</h2>
             <p className="nota">
-              Los cobros y desembolsos se registran solos al operar; Yape y transferencias no cambian el efectivo.
+              Los cobros y desembolsos se registran solos al operar; los cobros digitales (Mercado Pago) no cambian el efectivo.
               {s.simulada && " Con fecha simulada, la columna Hora muestra el reloj real del equipo."}
             </p>
             <TablaMovimientos movs={movs} />
