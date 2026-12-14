@@ -79,7 +79,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
             <div className="kpi rojo" data-kpi="morosos">
               <div className="t"><i className="punto" />Morosos</div>
               <div className="v">{k.morosos}</div>
-              <div className="s">Cuotas vencidas: <b>{soles(k.montoMoroso)}</b></div>
+              <div className="s">Vencido + mora: <b>{soles(k.montoMoroso)}</b></div>
             </div>
             <div className="kpi amarillo" data-kpi="vence-hoy">
               <div className="t"><i className="punto" />Vence hoy</div>

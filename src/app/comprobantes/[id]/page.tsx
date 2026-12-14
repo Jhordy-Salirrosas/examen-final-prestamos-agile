@@ -23,7 +23,7 @@ export default async function ComprobantePago({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ nuevo?: string; mp?: string }>;
+  searchParams: Promise<{ nuevo?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -39,7 +39,7 @@ export default async function ComprobantePago({
   const { serie, correlativo } = serieCorrelativo(c.comprobante);
   const emision = fechaHoraEmision(c.creado_en);
   // SUNAT: el capital devuelto no es venta (no afecto a IGV); solo el interés es el servicio gravado (o exonerado si es entidad SBS).
-  const dg = desglosarPago(d.cuotas, c.interesPorCuota, c.pagadoAntes, c.redondeo);
+  const dg = desglosarPago(d.cuotas, c.interesPorCuota, c.pagadoAntes, c.redondeo, undefined, d.mora ?? 0);
   const { gravada, igv, total } = dg;
   const baseHash =
     e.ruc + "|03|" + serie + "|" + correlativo + "|" + c.dni + "|" +
@@ -52,7 +52,9 @@ export default async function ComprobantePago({
   });
   const qr = await QRCode.toDataURL(cadenaQr, { margin: 1, width: 176 });
 
-  const items = d.cuotas.flatMap((q) => {
+  const items = [
+    ...(dg.mora > 0 ? [{ descripcion: "Mora (1 % diario sobre la deuda atrasada) — no afecta a IGV", importe: dg.mora }] : []),
+    ...d.cuotas.flatMap((q) => {
     const l = dg.lineas.find((x) => x.numero === q.numero)!;
     const ref = "cuota N.° " + q.numero + " de " + c.plazo + " — Préstamo " + codigoPrestamo(c.prestamo_id) +
       " (venc. " + formatoFecha(q.vencimiento) + ")" + (q.completa ? "" : " — pago parcial");
@@ -60,7 +62,7 @@ export default async function ComprobantePago({
       ...(l.interes > 0 ? [{ descripcion: "Intereses compensatorios, " + ref + (dg.exonerada ? " (exonerado de IGV)" : " (gravado, IGV incluido)"), importe: l.interes }] : []),
       ...(l.capital > 0 ? [{ descripcion: "Amortización de capital, " + ref + " (no afecto a IGV)", importe: l.capital }] : []),
     ];
-  });
+  })];
   if (items.length === 0) {
     items.push({
       descripcion: "Pago de cuota — Préstamo " + codigoPrestamo(c.prestamo_id),
@@ -73,11 +75,6 @@ export default async function ComprobantePago({
       {sp.nuevo === "1" ? (
         <div className="aviso-ok no-imprimir">
           Pago registrado. Entrega este comprobante al cliente.
-        </div>
-      ) : null}
-      {sp.mp === "1" ? (
-        <div className="aviso-ok no-imprimir">
-          Pago con Mercado Pago confirmado. Entrega este comprobante al cliente.
         </div>
       ) : null}
 
@@ -170,7 +167,7 @@ export default async function ComprobantePago({
         </table>
 
         <div className="totales">
-          <div className="par"><span>Op. no afecta (amortización de capital)</span><span data-testid="op-inafecta">{soles(dg.inafecta)}</span></div>
+          <div className="par"><span>Op. no afecta (capital{dg.mora > 0 ? " y mora" : ""})</span><span data-testid="op-inafecta">{soles(dg.inafecta)}</span></div>
           {dg.exonerada > 0 ? <div className="par"><span>Op. exonerada (intereses)</span><span>{soles(dg.exonerada)}</span></div> : null}
           <div className="par"><span>Op. gravada (intereses)</span><span data-testid="op-gravada">{soles(gravada)}</span></div>
           <div className="par"><span>IGV (18 %)</span><span>{soles(igv)}</span></div>

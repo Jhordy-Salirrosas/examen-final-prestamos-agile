@@ -10,7 +10,8 @@ const prestamo = (agenciaId: number, capital: number, plazo: number, fecha: stri
   return { id: ++id, agenciaId, capital: S(capital), ev: evaluarPrestamo(plan, pagos, HOY) };
 };
 
-// Trujillo (2): vence hoy, moroso 15 días, pagado. Chimbote (1): vence en 4 días.
+// Trujillo (2): vence hoy, moroso 15 días, pagado. Chimbote (1): vence en 4 días (17/12). HOY es domingo:
+// la semana actual (lunes 07 a domingo 13) ya termina, así que el 17/12 es de la semana siguiente (al día, sin verde).
 const venceHoy = prestamo(2, 3000, 6, "2026-11-13");
 const moroso = prestamo(2, 2000, 6, "2026-10-29");
 const pagado = prestamo(2, 1000, 1, "2026-10-01", [{ id: 1, fecha: "2026-10-31", monto: S(1022.10) }]);
@@ -28,18 +29,19 @@ describe("indicadores del dashboard", () => {
     expect(k.activos).toBe(2);
     expect(k.carteraVigente).toBe(S(5000));
     expect(k.morosos).toBe(1);
-    expect(k.montoMoroso).toBe(moroso.ev.deudaVencida);
+    expect(k.montoMoroso).toBe(moroso.ev.deudaVencida + moroso.ev.moraPendiente);
+    expect(moroso.ev.moraPendiente).toBeGreaterThan(0);
     expect(k.venceHoy).toBe(1);
     expect(k.montoVenceHoy).toBe(venceHoy.ev.cuotas[0].cuota);
     expect(k.recaudadoMes).toBe(S(100));
     const g = calcularKpis(todos, pagos, HOY, null);
     expect(g.activos).toBe(3);
-    expect(g.venceSemana).toBe(1);
+    expect(g.venceSemana).toBe(0);
     expect(g.recaudadoMes).toBe(S(150));
   });
 
   it("distribución por estado usa las categorías de la leyenda", () => {
-    expect(distribucionPorEstado(todos)).toEqual({ al_dia: 0, verde: 1, amarillo: 1, moroso: 1, extrajudicial: 0, pagado: 1 });
+    expect(distribucionPorEstado(todos)).toEqual({ al_dia: 1, verde: 0, amarillo: 1, moroso: 1, extrajudicial: 0, pagado: 1 });
   });
 
   it("vencimientos de los próximos 30 días: hoy en la posición 0", () => {
@@ -59,7 +61,7 @@ describe("indicadores del dashboard", () => {
   it("lista de cobranza: morosos y vence hoy, del vencimiento más antiguo al más reciente", () => {
     const l = listaCobranza(todos);
     expect(l.map((f) => f.p.id)).toEqual([moroso.id, venceHoy.id]);
-    expect(l[0].aCobrar).toBe(moroso.ev.deudaVencida);
+    expect(l[0].aCobrar).toBe(moroso.ev.deudaVencida + moroso.ev.moraPendiente);
     expect(l[1].aCobrar).toBe(venceHoy.ev.cuotas[0].cuota);
   });
 });

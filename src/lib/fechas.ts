@@ -37,6 +37,13 @@ export function inicioDeMes(f: Fecha): Fecha {
   return f.slice(0, 8) + "01";
 }
 
+/** Semana calendario de `f` (lunes a domingo). */
+export function semanaDe(f: Fecha): { lunes: Fecha; domingo: Fecha } {
+  const dow = (aDate(f).getUTCDay() + 6) % 7; // 0 = lunes … 6 = domingo
+  const lunes = sumarDias(f, -dow);
+  return { lunes, domingo: sumarDias(lunes, 6) };
+}
+
 export function mismoMes(a: Fecha, b: Fecha): boolean {
   return a.slice(0, 7) === b.slice(0, 7);
 }

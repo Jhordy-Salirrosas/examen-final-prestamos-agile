@@ -34,7 +34,7 @@ export function ResumenArqueo({ a, caja }: { a: Arqueo; caja?: Caja }) {
         </div>
       </div>
       <div className="kpi azul"><div className="t"><i className="punto" />Remesas</div><div className="v">{soles(a.remesasIngreso - a.remesasSalida)}</div><div className="s">+{soles(a.remesasIngreso)} / −{soles(a.remesasSalida)}</div></div>
-      <div className="kpi verde"><div className="t"><i className="punto" />Cobros en efectivo</div><div className="v">{soles(a.cobrosEfectivo)}</div><div className="s">Digitales (Mercado Pago): <b>{soles(a.cobrosDigitales)}</b> (no entra a caja)</div></div>
+      <div className="kpi verde"><div className="t"><i className="punto" />Cobros en efectivo</div><div className="v">{soles(a.cobrosEfectivo)}</div><div className="s">Digitales (Yape y transferencia): <b>{soles(a.cobrosDigitales)}</b> (no entra a caja)</div></div>
       <div className="kpi rojo"><div className="t"><i className="punto" />Desembolsos</div><div className="v">{soles(a.desembolsos)}</div><div className="s">Préstamos entregados en efectivo</div></div>
       <div className="kpi negro" data-kpi="esperado"><div className="t"><i className="punto" />Efectivo esperado</div><div className="v">{soles(cerrada ? caja!.esperado! : a.esperado)}</div><div className="s">Inicial + remesas + cobros − desembolsos</div></div>
       {cerrada && (

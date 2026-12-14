@@ -1,10 +1,12 @@
 // Reglas del negocio de préstamos (funciones puras, sin base de datos).
 // Todos los montos se manejan en CÉNTIMOS (enteros) para evitar errores de redondeo.
-// Sin mora: el atraso solo cambia el estado (moroso → extrajudicial al año sin abonos), no genera recargos.
+// Mora: 1 % diario sobre la deuda atrasada; si se amortiza una parte, se detiene el resto de ese mes y vuelve a
+// correr desde el 1.° del mes siguiente sobre el saldo. Un año moroso sin abonos pasa a extrajudicial.
 
-import { diferenciaDias, mismoMes, sumarDias, type Fecha } from "./fechas";
+import { diferenciaDias, finDeMes, mismoMes, semanaDe, sumarDias, type Fecha } from "./fechas";
 
 export const TEA = 0.3; // 30 % tasa efectiva anual
+export const MORA_DIARIA = 0.01; // 1 % diario sobre la deuda atrasada
 export const DIAS_ENTRE_CUOTAS = 30; // vencimientos cada 30 días
 /** Tasa efectiva de 30 días equivalente a la TEA (año comercial de 360 días). */
 export const TASA_PERIODO = Math.pow(1 + TEA, DIAS_ENTRE_CUOTAS / 360) - 1;
@@ -13,7 +15,7 @@ export const PLAZO_MAX = 60; // 5 años
 export const MONTO_MIN = 100; // S/ 1.00 (sin monto mínimo real: se permiten pruebas con pocos soles)
 export const TOPE_CAPITAL = 1_000_000; // S/ 10 000 de capital por cliente (evita reporte ROS a la SBS)
 export const DIAS_PARA_EXTRAJUDICIAL = 365; // un año moroso sin ningún abono
-export const DIAS_SEMANA = 7; // "vence esta semana" = en los próximos 7 días
+/** "Vence esta semana" = en la semana calendario actual (lunes a domingo). */
 export const EDAD_MIN = 18;
 export const EDAD_DNI_NO_CADUCA = 60; // el DNI de los mayores de 60 años no caduca
 /** En efectivo se cobra en múltiplos de S/ 0.10: los céntimos sueltos de una cuota (máx. S/ 0.09) se redondean a favor del cliente. */
@@ -23,10 +25,9 @@ export type Centimos = number;
 export type EstadoPrestamo = "vigente" | "moroso" | "extrajudicial" | "pagado";
 export type Color = "rojo" | "amarillo" | "verde" | "negro" | "morado" | "ninguno";
 export type MedioPago = "efectivo" | "yape" | "transferencia" | "mercadopago";
-export const MEDIOS_PAGO: MedioPago[] = ["efectivo", "yape", "transferencia", "mercadopago"];
-/** Medios que registra el asesor en "Registrar pago" (el cliente no entra al sistema): efectivo; Yape al QR de la empresa
- *  y transferencia a la cuenta de la empresa, con el N.° de operación verificado. Mercado Pago se registra al volver
- *  aprobado del checkout. */
+export const MEDIOS_PAGO: MedioPago[] = ["efectivo", "yape", "transferencia"];
+/** Medios de pago (los registra el asesor; el cliente no entra al sistema): efectivo; Yape al QR de la empresa y
+ *  transferencia a la cuenta de la empresa, con el N.° de operación verificado. ("mercadopago" solo por compatibilidad del tipo.) */
 export const MEDIOS_REGISTRO_DIRECTO: MedioPago[] = ["efectivo", "yape", "transferencia"];
 
 /** Bancos de origen de una transferencia (para conciliar con el estado de cuenta). */
@@ -48,8 +49,6 @@ export function validarNroOperacion(medio: MedioPago, nro: string): string[] {
     return ["El N.° de operación de la transferencia tiene de 4 a 20 letras, números o guiones: cópielo de la constancia del banco."];
   return [];
 }
-/** Monto mínimo por cobro con Mercado Pago, en céntimos (S/ 1.00 por defecto; configurable con NEXT_PUBLIC_MP_MONTO_MINIMO en soles). */
-export const MP_MONTO_MINIMO: Centimos = Math.round(Number(process.env.NEXT_PUBLIC_MP_MONTO_MINIMO || 1) * 100) || 100;
 export const ETIQUETA_MEDIO: Record<string, string> = {
   efectivo: "Efectivo",
   yape: "Yape",
@@ -83,7 +82,9 @@ export interface CuotaEstado extends CuotaPlan {
 export interface AplicacionPago {
   monto: Centimos; // dinero recibido aplicado
   redondeo: Centimos;
+  mora: Centimos; // parte del pago que cubrió mora
   cuotas: { numero: number; monto: Centimos; completa: boolean }[];
+  moraDetenidaHasta: Fecha | null; // si amortizó solo una parte de la deuda atrasada
 }
 
 export interface Evaluacion {
@@ -93,14 +94,18 @@ export interface Evaluacion {
   color: Color;
   totalPagado: Centimos; // dinero recibido
   totalRedondeo: Centimos; // céntimos condonados por redondeo en efectivo
-  deudaVencida: Centimos; // cuotas vencidas sin pagar
+  moraPendiente: Centimos;
+  moraGenerada: Centimos;
+  moraPagada: Centimos;
+  deudaVencida: Centimos; // cuotas vencidas sin pagar (sin mora)
   saldoCuotas: Centimos; // todas las cuotas por pagar
-  totalCancelar: Centimos; // = saldoCuotas (no hay mora)
+  totalCancelar: Centimos; // saldoCuotas + moraPendiente
   capitalPendiente: Centimos; // parte de capital dentro de saldoCuotas
   interesPendiente: Centimos; // parte de interés compensatorio dentro de saldoCuotas
   diasParaExtrajudicial: number | null; // solo si está moroso: días que faltan para pasar a extrajudicial
   diasAtraso: number;
   proximaCuota: CuotaEstado | null;
+  moraDetenidaHasta: Fecha | null; // la mora está detenida hasta esta fecha (fin del mes del abono parcial)
   extrajudicialDesde: Fecha | null;
   ultimoPago: Fecha | null;
   aplicaciones: Map<number, AplicacionPago>;
@@ -133,8 +138,10 @@ export function generarCronograma(capital: Centimos, plazo: number, fecha: Fecha
 
 /**
  * Reproduce la historia del préstamo hasta `hoy`:
- *  - Cada pago se aplica a la cuota más antigua pendiente (vencida primero; el excedente adelanta las siguientes).
- *  - No hay mora: el atraso solo marca al préstamo como moroso.
+ *  - Mora de 1 % diario sobre la deuda atrasada (cuotas vencidas impagas), día a día.
+ *  - Cada pago se aplica primero a la mora y luego a la cuota más antigua (el excedente adelanta las siguientes).
+ *  - Si un pago amortiza solo una parte de la deuda atrasada, la mora se detiene el resto de ese mes calendario
+ *    y desde el 1.° del mes siguiente vuelve a correr sobre el saldo.
  *  - Un año moroso sin ningún abono convierte el préstamo en extrajudicial.
  * `pagoNuevo` permite simular (o registrar) un pago con fecha `hoy` (y su redondeo en efectivo).
  */
@@ -148,6 +155,11 @@ export function evaluarPrestamo(
   const pagado = plan.map(() => 0);
   let totalPagado = 0;
   let totalRedondeo = 0;
+  let mora = 0;
+  let moraGenerada = 0;
+  let moraPagada = 0;
+  let moraDetenidaHasta = null as Fecha | null;
+  let sePusoAlDia = null as Fecha | null; // último pago que dejó en cero la deuda atrasada
   let ultimoPago = null as Fecha | null;
   let extrajudicialDesde = null as Fecha | null;
   const aplicaciones = new Map<number, AplicacionPago>();
@@ -157,6 +169,12 @@ export function evaluarPrestamo(
     .sort((a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha < b.fecha ? -1 : 1));
   if (pagoNuevo !== undefined) lista.push({ id: -1, fecha: hoy, monto: pagoNuevo, redondeo: redondeoNuevo });
 
+  /** Deuda atrasada al día `d`: cuotas con vencimiento anterior a `d` sin pagar. */
+  const deudaAtrasada = (d: Fecha) => {
+    let s = 0;
+    for (let k = 0; k < plan.length && plan[k].vencimiento < d; k++) s += plan[k].cuota - pagado[k];
+    return s;
+  };
   const cuotaMasAntiguaImpaga = (d: Fecha) => {
     for (let k = 0; k < plan.length && plan[k].vencimiento < d; k++) if (pagado[k] < plan[k].cuota) return plan[k];
     return null;
@@ -164,7 +182,11 @@ export function evaluarPrestamo(
 
   const aplicar = (p: PagoHistorico) => {
     const redondeo = p.redondeo ?? 0;
-    let resto = p.monto + redondeo;
+    const antes = deudaAtrasada(p.fecha);
+    const aMora = Math.min(p.monto, mora);
+    mora -= aMora;
+    moraPagada += aMora;
+    let resto = p.monto - aMora + redondeo;
     const detalle: AplicacionPago["cuotas"] = [];
     for (let k = 0; k < plan.length && resto > 0; k++) {
       const falta = plan[k].cuota - pagado[k];
@@ -179,15 +201,27 @@ export function evaluarPrestamo(
     totalPagado += aplicadoDinero;
     totalRedondeo += aplicadoRedondeo;
     ultimoPago = p.fecha;
-    aplicaciones.set(p.id, { monto: aplicadoDinero, redondeo: aplicadoRedondeo, cuotas: detalle });
+    let detenida: Fecha | null = null;
+    if (antes > 0 && deudaAtrasada(p.fecha) === 0) sePusoAlDia = p.fecha;
+    if (antes > 0 && deudaAtrasada(p.fecha) > 0) {
+      detenida = finDeMes(p.fecha);
+      moraDetenidaHasta = detenida;
+    }
+    aplicaciones.set(p.id, { monto: aplicadoDinero, redondeo: aplicadoRedondeo, mora: aMora, cuotas: detalle, moraDetenidaHasta: detenida });
   };
 
   let j = 0;
-  // Pagos hechos hasta el primer vencimiento: todavía no puede haber atraso.
+  // Pagos hechos hasta el primer vencimiento: todavía no puede haber atraso ni mora.
   const inicio = plan.length ? plan[0].vencimiento : hoy;
   while (j < lista.length && lista[j].fecha <= inicio) aplicar(lista[j++]);
 
   for (let d = sumarDias(inicio, 1); d <= hoy; d = sumarDias(d, 1)) {
+    const atrasada = deudaAtrasada(d);
+    if (atrasada > 0 && !(moraDetenidaHasta && d <= moraDetenidaHasta)) {
+      const diaria = redondear(atrasada * MORA_DIARIA);
+      mora += diaria;
+      moraGenerada += diaria;
+    }
     if (!extrajudicialDesde) {
       const antigua = cuotaMasAntiguaImpaga(d);
       if (antigua) {
@@ -219,7 +253,7 @@ export function evaluarPrestamo(
   const capitalPendiente = saldoCuotas - interesPendiente;
 
   let estado: EstadoPrestamo;
-  if (saldoCuotas === 0) estado = "pagado";
+  if (saldoCuotas === 0 && mora === 0) estado = "pagado";
   else if (extrajudicialDesde) estado = "extrajudicial";
   else if (deudaVencida > 0) estado = "moroso";
   else estado = "vigente";
@@ -234,17 +268,21 @@ export function evaluarPrestamo(
     hoy,
     cuotas,
     estado,
-    color: colorDe(estado, proximaCuota, hoy),
+    color: colorDe(estado, cuotas, hoy, sePusoAlDia),
     totalPagado,
     totalRedondeo,
+    moraPendiente: mora,
+    moraGenerada,
+    moraPagada,
     deudaVencida,
     saldoCuotas,
-    totalCancelar: saldoCuotas,
+    totalCancelar: saldoCuotas + mora,
     capitalPendiente,
     interesPendiente,
     diasParaExtrajudicial,
     diasAtraso,
     proximaCuota,
+    moraDetenidaHasta: moraDetenidaHasta && (moraDetenidaHasta as Fecha) >= hoy && deudaVencida > 0 ? moraDetenidaHasta : null,
     extrajudicialDesde,
     ultimoPago,
     aplicaciones,
@@ -268,24 +306,32 @@ export function redondeoEfectivo(plan: CuotaPlan[], pagos: PagoHistorico[], hoy:
   return pendiente > 0 && pendiente < MULTIPLO_EFECTIVO ? pendiente : 0;
 }
 
-export function colorDe(estado: EstadoPrestamo, proxima: CuotaPlan | null, hoy: Fecha): Color {
+/**
+ * Color del préstamo: rojo = moroso; amarillo = cuota que vence hoy; verde = cuota que vence en la semana actual
+ * (lunes a domingo). El color cambia a negro cuando se paga: la cuota de hoy o de esta semana ya pagada, el moroso que
+ * se puso al día esta semana, o el préstamo cancelado. Morado = extrajudicial.
+ */
+export function colorDe(estado: EstadoPrestamo, cuotas: Pick<CuotaEstado, "vencimiento" | "pendiente">[], hoy: Fecha, sePusoAlDia: Fecha | null = null): Color {
   if (estado === "pagado") return "negro";
   if (estado === "extrajudicial") return "morado";
   if (estado === "moroso") return "rojo";
-  if (proxima) {
-    const dias = diferenciaDias(hoy, proxima.vencimiento);
-    if (dias === 0) return "amarillo";
-    if (dias > 0 && dias <= DIAS_SEMANA) return "verde";
-  }
+  const { lunes, domingo } = semanaDe(hoy);
+  const hoyC = cuotas.find((c) => c.vencimiento === hoy);
+  if (hoyC && hoyC.pendiente > 0) return "amarillo";
+  const semana = cuotas.filter((c) => c.vencimiento >= hoy && c.vencimiento <= domingo);
+  if (semana.some((c) => c.pendiente > 0)) return "verde";
+  const pagadaEstaSemana = cuotas.some((c) => c.vencimiento >= lunes && c.vencimiento <= domingo && c.pendiente <= 0);
+  if (pagadaEstaSemana || (sePusoAlDia && sePusoAlDia >= lunes && sePusoAlDia <= hoy)) return "negro";
   return "ninguno";
 }
 
-/** Préstamos que se muestran sin buscar: vigentes del mes actual (o que vencen esta semana) + morosos. */
+/** Préstamos que se muestran sin buscar: vigentes en el mes actual (con cuota este mes o que vencen/se pagaron esta
+ *  semana) + morosos. Pagados y extrajudiciales solo al buscar. */
 export function visibleEnVistaInicial(ev: Evaluacion): boolean {
   if (ev.estado === "moroso") return true;
-  if (ev.estado !== "vigente") return false; // pagados y extrajudiciales solo al buscar
-  if (ev.color === "amarillo" || ev.color === "verde") return true;
-  return ev.cuotas.some((c) => c.pendiente > 0 && mismoMes(c.vencimiento, ev.hoy));
+  if (ev.estado !== "vigente") return false;
+  if (ev.color === "amarillo" || ev.color === "verde" || ev.color === "negro") return true;
+  return ev.cuotas.some((c) => mismoMes(c.vencimiento, ev.hoy));
 }
 
 // ---------- Validaciones para otorgar un préstamo ----------

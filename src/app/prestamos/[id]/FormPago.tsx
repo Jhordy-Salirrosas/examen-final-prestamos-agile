@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
-import BotonMercadoPago from "./BotonMercadoPago";
 import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { conRed, useEnvioUnico } from "../../componentes/envioUnico";
@@ -52,15 +51,15 @@ export default function FormPago(props: {
 
   const pendientes = ev.cuotas.filter((c) => c.pendiente > 0);
   const atajos: [string, number][] = [];
-  if (ev.deudaVencida > 0) atajos.push(["Ponerse al día (vencido)", ev.deudaVencida]);
-  if (pendientes[0]) atajos.push([`Cuota ${pendientes[0].numero}`, pendientes[0].pendiente]);
-  if (pendientes.length > 1) atajos.push(["Adelantar 2 cuotas", pendientes.slice(0, 2).reduce((s, c) => s + c.pendiente, 0)]);
+  const mora = ev.moraPendiente;
+  if (ev.deudaVencida > 0) atajos.push([mora ? "Ponerse al día (vencido + mora)" : "Ponerse al día (vencido)", ev.deudaVencida + mora]);
+  if (pendientes[0]) atajos.push([`Cuota ${pendientes[0].numero}${mora ? " + mora" : ""}`, pendientes[0].pendiente + mora]);
+  if (pendientes.length > 1) atajos.push([`Adelantar 2 cuotas${mora ? " + mora" : ""}`, pendientes.slice(0, 2).reduce((s, c) => s + c.pendiente, 0) + mora]);
   atajos.push(["Cancelar todo", ev.totalCancelar]);
 
   const esEfectivo = medio === "efectivo";
   const esYape = medio === "yape";
   const esTransf = medio === "transferencia";
-  const registroDirecto = esEfectivo || esYape || esTransf;
   const errOp = (esYape || esTransf) && nroOp.trim() ? validarNroOperacion(medio, nroOp) : [];
   const faltaOperacion = (esYape || esTransf) && (!nroOp.trim() || errOp.length > 0 || (esTransf && !bancoOrigen));
   // En efectivo los atajos se redondean hacia abajo a S/ 0.10: los céntimos sueltos se condonan al registrar.
@@ -69,11 +68,12 @@ export default function FormPago(props: {
   const maxEfectivo = (efectivoRedondeado(ev.totalCancelar) / 100).toFixed(1);
 
   return (
-    <form onSubmit={(e) => { if (!registroDirecto) { e.preventDefault(); return; } if (envioUnico(e)) setMontoEnviado(monto); }}>
+    <form onSubmit={(e) => { if (envioUnico(e)) setMontoEnviado(monto); }}>
       <input type="hidden" name="prestamo" value={prestamoId} />
       <p className="muted" style={{ marginTop: 0 }}>
-        El pago se aplica a la cuota vencida más antigua y luego a las siguientes; el excedente adelanta cuotas
-        (sin mora, sin refinanciamiento ni descuento de intereses). En efectivo se cobra en múltiplos de S/ 0.10 y los
+        El pago se aplica primero a la mora (1 % diario sobre lo atrasado) y luego a la cuota vencida más antigua; el
+        excedente adelanta cuotas. Si amortiza solo una parte de lo atrasado, la mora se detiene el resto del mes y vuelve a
+        correr desde el 1.° del mes siguiente sobre el saldo. En efectivo se cobra en múltiplos de S/ 0.10 y los
         céntimos sueltos de la cuota (máx. S/ 0.09) se redondean a favor del cliente.
       </p>
       <div className="fila" style={{ marginBottom: 8 }}>
@@ -106,7 +106,7 @@ export default function FormPago(props: {
             required
             value={monto}
             onChange={(e) => {
-              // Efectivo: máximo 1 decimal; Mercado Pago: máximo 2. No se dejan escribir más.
+              // Efectivo: máximo 1 decimal; Yape y transferencia: máximo 2. No se dejan escribir más.
               const v = e.target.value;
               if (decimalesDe(v) <= (esEfectivo ? 1 : 2)) {
                 setMonto(v);
@@ -120,15 +120,13 @@ export default function FormPago(props: {
               ? "Efectivo: 1 decimal (múltiplos de S/ 0.10); céntimos sueltos de la cuota se redondean a favor del cliente."
               : esYape
                 ? "Yape: 2 decimales (S/ 0.01); el cliente yapea este monto exacto al QR de la empresa."
-                : esTransf
-                ? "Transferencia: 2 decimales (S/ 0.01); el cliente transfiere este monto exacto a la cuenta de la empresa."
-                : "Mercado Pago: 2 decimales (S/ 0.01); el cliente paga en el checkout seguro de Mercado Pago."}
+                : "Transferencia: 2 decimales (S/ 0.01); el cliente transfiere este monto exacto a la cuenta de la empresa."}
           </small>
         </div>
         <div className="campo">
           <span id="medio-etq">Medio de pago</span>
           <div className="medios" role="radiogroup" aria-labelledby="medio-etq">
-            {([["efectivo", "Efectivo"], ["yape", "Yape"], ["transferencia", "Transferencia"], ["mercadopago", "Mercado Pago"]] as const).map(([v, t]) => (
+            {([["efectivo", "Efectivo"], ["yape", "Yape"], ["transferencia", "Transferencia"]] as const).map(([v, t]) => (
               <label key={v}>
                 <input
                   type="radio"
@@ -159,7 +157,7 @@ export default function FormPago(props: {
       <Errores errores={errores} />
       {residuo && (
         <div className="alerta warn" data-testid="aviso-residuo">
-          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En {esEfectivo ? "" : esYape ? "Yape" : esTransf ? "transferencia" : "Mercado Pago"} no hay
+          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En {esYape ? "Yape" : "transferencia"} no hay
           redondeo: cobre el monto exacto para no emitir otro comprobante por céntimos.{" "}
           <button type="button" className="sec chico" onClick={() => setMonto(((centimos + residuo.pendiente) / 100).toFixed(2))}>
             Cobrar {soles(centimos + residuo.pendiente)}
@@ -170,9 +168,11 @@ export default function FormPago(props: {
         <div className="alerta info">
           <b>Aplicación del pago al {formatoFecha(hoy)}:</b>
           <ul>
+            {ap.mora > 0 && <li data-testid="aplica-mora">Mora: {soles(ap.mora)}</li>}
             {ap.cuotas.map((c) => (
               <li key={c.numero}>Cuota {c.numero}: {soles(c.monto)} {c.completa ? "(cancelada)" : "(parcial)"}</li>
             ))}
+            {ap.moraDetenidaHasta && <li data-testid="mora-detenida">Amortiza parte de lo atrasado: la mora se detiene hasta el {formatoFecha(ap.moraDetenidaHasta)} y vuelve a correr el mes siguiente sobre el saldo.</li>}
             {ap.redondeo > 0 && <li data-testid="redondeo">Redondeo a favor del cliente (efectivo): {soles(ap.redondeo)} — no entra a caja.</li>}
             <li>Saldo después del pago: <b>{soles(simulacion.totalCancelar)}</b></li>
           </ul>
@@ -237,13 +237,9 @@ export default function FormPago(props: {
           <Errores errores={errOp} />
         </div>
       )}
-      {registroDirecto ? (
-        <button type="submit" disabled={enviando || montoVacio || errores.length > 0 || faltaOperacion}>
-          {enviando ? "Registrando…" : esYape ? "Confirmar yapeo y emitir comprobante" : esTransf ? "Confirmar transferencia y emitir comprobante" : "Registrar pago y emitir comprobante"}
-        </button>
-      ) : (
-        <BotonMercadoPago prestamoId={prestamoId} monto={monto} habilitado={!montoVacio && errores.length === 0} />
-      )}
+      <button type="submit" disabled={enviando || montoVacio || errores.length > 0 || faltaOperacion}>
+        {enviando ? "Registrando…" : esYape ? "Confirmar yapeo y emitir comprobante" : esTransf ? "Confirmar transferencia y emitir comprobante" : "Registrar pago y emitir comprobante"}
+      </button>
     </form>
   );
 }

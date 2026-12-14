@@ -66,12 +66,13 @@ describe("identidad: mayor de 18 (sin edad máxima), DNI vigente, fallecido y di
   });
 });
 
-describe("sin mora", () => {
-  it("el atraso no genera recargos: la deuda total sigue siendo capital + interés", () => {
+describe("mora 1 % diario", () => {
+  it("el atraso genera 1 % diario sobre la cuota vencida", () => {
     const plan = generarCronograma(S(1000), 1, "2025-01-01");
-    for (const dias of [1, 100, 300]) {
+    for (const dias of [1, 100]) {
       const ev = evaluarPrestamo(plan, [], sumarDias(plan[0].vencimiento, dias));
-      expect(ev.totalCancelar).toBe(plan[0].cuota);
+      expect(ev.moraPendiente).toBe(dias * Math.round(plan[0].cuota * 0.01));
+      expect(ev.totalCancelar).toBe(plan[0].cuota + ev.moraPendiente);
       expect(ev.estado).not.toBe("vigente");
     }
   });
@@ -213,8 +214,10 @@ describe("pagos: monto vacío, 1 decimal en efectivo y cuota más antigua primer
     const plan = generarCronograma(S(1000), 3, "2026-06-01");
     const antes = evaluarPrestamo(plan, [], "2026-08-20");
     expect(antes.cuotas.filter((c) => c.situacion === "vencida").length).toBe(2);
-    const ev = evaluarPrestamo(plan, [], "2026-08-20", S(50));
+    const pago = antes.moraPendiente + S(50);
+    const ev = evaluarPrestamo(plan, [], "2026-08-20", pago);
     const ap = ev.aplicaciones.get(-1)!;
+    expect(ap.mora).toBe(antes.moraPendiente); // primero la mora
     expect(ap.cuotas).toEqual([{ numero: 1, monto: S(50), completa: false }]);
   });
 });
@@ -247,64 +250,6 @@ describe("fechas fuera de rango (origen de la caja con año 0272)", () => {
   });
 });
 
-describe("Mercado Pago: referencia del pago", () => {
-  it("ida y vuelta de la referencia, y rechaza textos ajenos", async () => {
-    const { aReferencia, deReferencia } = await import("@/lib/mercadopago");
-    const r = { prestamoId: 12, agenciaId: 2, usuarioId: 5, monto: 17250 };
-    expect(aReferencia(r)).toBe("PCN-P12-A2-U5-M17250");
-    expect(deReferencia(aReferencia(r))).toEqual(r);
-    expect(deReferencia("LIBRE-123")).toBeNull();
-    expect(deReferencia("PCN-P12-A2-U5-M17250; drop")).toBeNull();
-  });
-
-  it("la cuenta decide el modo: una cuenta real nunca usa Sandbox", async () => {
-    const { decidirModo } = await import("@/lib/mercadopago");
-    const real = { id: 1, prueba: false, alertas: [] }, prueba = { id: 2, prueba: true, alertas: [] };
-    expect(decidirModo("APP_USR-x", real, null).sandbox).toBe(false);
-    expect(decidirModo("APP_USR-x", real, true)).toMatchObject({ sandbox: false, motivo: "cuenta real (se ignora MP_SANDBOX=true)" });
-    expect(decidirModo("APP_USR-x", prueba, null).sandbox).toBe(true);
-    expect(decidirModo("APP_USR-x", prueba, false).sandbox).toBe(true);
-    expect(decidirModo("TEST-x", null, null).sandbox).toBe(true);
-    // Solo sin poder consultar la cuenta se usa MP_SANDBOX; por defecto, producción.
-    expect(decidirModo("APP_USR-x", null, true).sandbox).toBe(true);
-    expect(decidirModo("APP_USR-x", null, null).sandbox).toBe(false);
-  });
-
-  it("firma del webhook: sin secreto se acepta; con secreto exige x-signature válida", async () => {
-    const { firmaWebhookValida } = await import("@/lib/mercadopago");
-    const { createHmac } = await import("node:crypto");
-    const antes = process.env.MP_WEBHOOK_SECRET;
-    try {
-      delete process.env.MP_WEBHOOK_SECRET;
-      expect(await firmaWebhookValida(new Headers(), "123")).toBe(true);
-      process.env.MP_WEBHOOK_SECRET = "secreto-de-prueba";
-      const v1 = createHmac("sha256", "secreto-de-prueba").update("id:123;request-id:req-1;ts:1700;").digest("hex");
-      expect(await firmaWebhookValida(new Headers({ "x-signature": `ts=1700,v1=${v1}`, "x-request-id": "req-1" }), "123")).toBe(true);
-      expect(await firmaWebhookValida(new Headers({ "x-signature": `ts=1700,v1=${v1}`, "x-request-id": "otro" }), "123")).toBe(false);
-      expect(await firmaWebhookValida(new Headers(), "123")).toBe(false);
-    } finally {
-      if (antes === undefined) delete process.env.MP_WEBHOOK_SECRET; else process.env.MP_WEBHOOK_SECRET = antes;
-    }
-  });
-
-  it("alertas de la cuenta cobradora: domicilio pendiente y e-mail sin confirmar", async () => {
-    const { alertasDeCuenta } = await import("@/lib/mercadopago");
-    const a = alertasDeCuenta({ status: { billing: { allow: false, codes: ["address_pending"] }, sell: { allow: true, codes: [] }, confirmed_email: false, required_action: "" } });
-    expect(a).toHaveLength(2);
-    expect(a[0]).toContain("pendiente: domicilio");
-    expect(alertasDeCuenta({ status: { billing: { allow: true, codes: [] }, sell: { allow: true, codes: [] }, confirmed_email: true } })).toEqual([]);
-  });
-
-  it("MP_SANDBOX se interpreta como true/false o vacío", async () => {
-    const { modoSandboxExplicito } = await import("@/lib/mercadopago");
-    expect(modoSandboxExplicito("true")).toBe(true);
-    expect(modoSandboxExplicito(" 1 ")).toBe(true);
-    expect(modoSandboxExplicito("false")).toBe(false);
-    expect(modoSandboxExplicito("0")).toBe(false);
-    expect(modoSandboxExplicito("")).toBeNull();
-    expect(modoSandboxExplicito(undefined)).toBeNull();
-  });
-});
 
 describe("Yape con QR: N.° de operación", () => {
   it("efectivo no lo pide; Yape lo exige solo con dígitos (6 a 12)", async () => {

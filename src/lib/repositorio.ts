@@ -280,6 +280,8 @@ export function calcularPago(plan: CuotaPlan[], historico: PagoHistorico[], hoy:
       cuota: plan.find((x) => x.numero === c.numero)!.cuota,
     })),
     redondeo: ap.redondeo,
+    mora: ap.mora,
+    moraDetenidaHasta: ap.moraDetenidaHasta,
     deudaAntes: antes.totalCancelar,
     saldoDespues: despues.totalCancelar,
     estadoDespues: despues.estado,
@@ -320,9 +322,9 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     const [{ n }] = await q`select nextval('comprobante_seq') as n`;
     const comprobante = `${serie}-${String(n).padStart(8, "0")}`;
     const [pg] = await q`
-      insert into pagos (prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, redondeo, monto_cuotas, comprobante, detalle)
+      insert into pagos (prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, monto_mora, redondeo, monto_cuotas, comprobante, detalle)
       values (${d.prestamoId}, ${d.agenciaId}, ${d.usuarioId}, ${hoy}, ${d.medio}, ${d.medio === "efectivo" ? null : d.nroOperacion!.trim()},
-              ${d.monto / 100}, ${ap.redondeo / 100}, ${(d.monto + ap.redondeo) / 100}, ${comprobante}, ${q.json(detalle)})
+              ${d.monto / 100}, ${ap.mora / 100}, ${ap.redondeo / 100}, ${(d.monto - ap.mora + ap.redondeo) / 100}, ${comprobante}, ${q.json(detalle)})
       returning id`;
     await insertarMovimiento(q, { cajaId: d.cajaId, tipo: "cobro", monto: d.monto, medio: d.medio, referencia: comprobante, prestamoId: d.prestamoId, pagoId: Number(pg.id) });
     return Number(pg.id);
@@ -349,6 +351,8 @@ export interface Comprobante {
   detalle: {
     cuotas: { numero: number; monto: Centimos; completa: boolean; vencimiento: Fecha; cuota: Centimos }[];
     redondeo?: Centimos;
+    mora?: Centimos; // parte del pago que cubrió mora (1 % diario)
+    moraDetenidaHasta?: Fecha | null;
     deudaAntes: Centimos;
     saldoDespues: Centimos;
     estadoDespues: string;

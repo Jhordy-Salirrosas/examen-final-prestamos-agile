@@ -39,25 +39,8 @@ export default async function DetallePrestamo({
   const interagencia = !esGerente && p.agenciaId !== s.usuario.agencia_id;
   const volver = esGerente ? "/gerente" : interagencia ? "/consulta" : "/";
 
-  const reintentar = sp.reintentar?.startsWith("/api/mercadopago/retorno?") ? sp.reintentar : null;
   return (
     <>
-      {sp.mp === "pendiente" && (
-        <div className="alerta warn" role="status" data-testid="mp-retorno">
-          Mercado Pago: el pago quedó <b>pendiente</b>. No se registró nada todavía; vuelva a cobrar cuando el cliente lo complete.
-        </div>
-      )}
-      {sp.mp === "rechazado" && (
-        <div className="alerta error" role="alert" data-testid="mp-retorno">
-          Mercado Pago: el pago fue <b>rechazado o cancelado</b>. No se registró ningún cobro.
-        </div>
-      )}
-      {sp.mp === "error" && (
-        <div className="alerta error" role="alert" data-testid="mp-retorno">
-          {sp.msg ?? "No se pudo registrar el pago de Mercado Pago."}{" "}
-          {reintentar && <a href={reintentar}><b>Registrar pago aprobado</b></a>}
-        </div>
-      )}
       {sp.nuevo && (
         <div className="alerta ok">
           Préstamo registrado. Entregue al cliente su <Link href={`/prestamos/${p.id}/cronograma`}>cronograma de pagos</Link>.
@@ -112,7 +95,7 @@ export default async function DetallePrestamo({
             <dt>Agencia</dt><dd>{p.agencia} · {p.asesor}</dd>
             <dt>Desembolso</dt><dd>{formatoFecha(p.fecha)} · {soles(p.capital)}</dd>
             <dt>Plazo</dt><dd>{p.plazo} mes(es) · {describirCuotas(p.plan)}, cada 30 días</dd>
-            <dt>Tasa</dt><dd>TEA 30 % ({(TASA_PERIODO * 100).toFixed(4)} % cada 30 días) · sin mora por atraso</dd>
+            <dt>Tasa</dt><dd>TEA 30 % ({(TASA_PERIODO * 100).toFixed(4)} % cada 30 días) · mora 1 % diario sobre lo atrasado</dd>
             <dt>Total del cronograma</dt><dd>{soles(totalCuotas)}</dd>
           </dl>
         </div>
@@ -135,7 +118,7 @@ export default async function DetallePrestamo({
           <div className={`tarjeta ${ev.deudaVencida ? "rojo" : ""}`}><div className="t">Cuotas vencidas</div><div className="v">{soles(ev.deudaVencida)}</div><div className="s">{ev.deudaVencida > 0 && ev.proximaCuota ? `${ev.cuotas.filter((c) => c.situacion === "vencida").length} cuota(s) · ${ev.diasAtraso} días desde la cuota ${ev.proximaCuota.numero} (vence ${formatoFecha(ev.proximaCuota.vencimiento)})` : "al día"}</div></div>
           <div className="tarjeta"><div className="t">Capital pendiente</div><div className="v">{soles(ev.capitalPendiente)}</div><div className="s">de {soles(p.capital)} prestados</div></div>
           <div className="tarjeta"><div className="t">Interés pendiente</div><div className="v">{soles(ev.interesPendiente)}</div><div className="s">compensatorio TEA 30 %</div></div>
-          <div className="tarjeta" style={{ background: "#eef3fb", borderColor: "#bcd0f0" }}><div className="t">Deuda total (para cancelar hoy)</div><div className="v">{soles(ev.totalCancelar)}</div><div className="s">capital + interés (sin mora)</div></div>
+          <div className="tarjeta" style={{ background: "#eef3fb", borderColor: "#bcd0f0" }}><div className="t">Deuda total (para cancelar hoy)</div><div className="v">{soles(ev.totalCancelar)}</div><div className="s">capital + interés{ev.moraPendiente > 0 ? ` + mora ${soles(ev.moraPendiente)}` : ""}</div></div>
         </div>
         {ev.estado === "moroso" && ev.diasParaExtrajudicial !== null && (
           <div className={`alerta ${ev.diasParaExtrajudicial <= 30 ? "error" : "info"}`} data-testid="aviso-extrajudicial">
@@ -237,7 +220,7 @@ function lineaDeTiempo(p: PrestamoCompleto, hoy: string): Evento[] {
   }
   const vencida = ev.cuotas.find((c) => c.situacion === "vencida");
   if (vencida) {
-    e.push({ fecha: sumarDias(vencida.vencimiento, 1), tipo: "alerta-t", titulo: `Pasa a moroso: cuota ${vencida.numero} sin pagar`, texto: `No puede recibir otro préstamo hasta ponerse al día (sin mora por atraso).`, orden: 2 });
+    e.push({ fecha: sumarDias(vencida.vencimiento, 1), tipo: "alerta-t", titulo: `Pasa a moroso: cuota ${vencida.numero} sin pagar`, texto: `Corre mora de 1 % diario sobre lo atrasado. No puede recibir otro préstamo hasta ponerse al día.`, orden: 2 });
   }
   if (ev.extrajudicialDesde) {
     e.push({ fecha: ev.extrajudicialDesde, tipo: "extra", titulo: "Pasa a cobranza extrajudicial", texto: "Un año moroso sin ningún abono: la cobranza pasa a la firma de abogados.", orden: 3 });

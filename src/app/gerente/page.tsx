@@ -29,7 +29,7 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
       activos: activos.length,
       capitalActivo: activos.reduce((t, p) => t + p.ev.capitalPendiente, 0),
       morosos,
-      montoMoroso: morosos.reduce((t, p) => t + p.ev.deudaVencida, 0),
+      montoMoroso: morosos.reduce((t, p) => t + p.ev.deudaVencida + p.ev.moraPendiente, 0),
       extrajudiciales: propios.filter((p) => p.ev.estado === "extrajudicial"),
       pagados: propios.filter((p) => p.ev.estado === "pagado").length,
       ingresosMes: ingresos.filter((g) => mismoMes(g.fecha, s.hoy)).reduce((t, g) => t + g.monto, 0),
@@ -198,7 +198,7 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
                   <tr key={p.id} className="c-rojo">
                     <td><Link href={`/prestamos/${p.id}`}><b>{p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>{p.codigo}</span></td>
                     <td>{p.agencia}</td><td className="num">{p.ev.diasAtraso}</td>
-                    <td className="num">{soles(p.ev.deudaVencida)}</td>
+                    <td className="num">{soles(p.ev.deudaVencida + p.ev.moraPendiente)}</td>
                     <td>
                       {p.ev.diasParaExtrajudicial !== null && p.ev.diasParaExtrajudicial <= 30 && (
                         <span className="etiqueta cuenta">Extrajudicial en {p.ev.diasParaExtrajudicial} d</span>

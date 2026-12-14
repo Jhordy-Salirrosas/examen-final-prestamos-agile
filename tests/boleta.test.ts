@@ -81,3 +81,14 @@ describe("boleta: IGV solo sobre el interés (el capital no es venta)", () => {
     expect([ex.exonerada, ex.gravada, ex.igv, ex.total]).toEqual([11800, 0, 0, 50000]);
   });
 });
+
+describe("boleta: la mora va aparte y no afecta a IGV", () => {
+  it("mora + cuota: no afecta = capital + mora; IGV solo del interés; total = lo cobrado", async () => {
+    const { desglosarPago } = await import("@/lib/boleta");
+    const d = desglosarPago([{ numero: 1, monto: 50000 }], new Map([[1, 11800]]), new Map(), 0, false, 1500);
+    expect(d.mora).toBe(1500);
+    expect(d.inafecta).toBe(38200 + 1500);
+    expect(d.igv).toBe(1800);
+    expect(d.total).toBe(51500);
+  });
+});

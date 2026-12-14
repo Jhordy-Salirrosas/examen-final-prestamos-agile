@@ -5,7 +5,7 @@ export default function Contacto({ telefono, nombre, monto, codigo }: { telefono
   const num = (telefono ?? "").replace(/\D/g, "").replace(/^51(?=9\d{8}$)/, "");
   if (!/^9\d{8}$/.test(num)) return <span className="mini">{telefono || "Sin teléfono"}</span>;
   const texto = `Hola ${nombre.split(" ")[0]}, le saludamos de Préstamos Costa Norte. Le recordamos su pago del préstamo ${codigo}${
-    monto ? ` por ${soles(monto)}` : ""}. Puede pagar en cualquiera de nuestras agencias o con Mercado Pago.`;
+    monto ? ` por ${soles(monto)}` : ""}. Puede pagar en cualquiera de nuestras agencias en efectivo, por Yape o por transferencia.`;
   return (
     <span className="contacto">
       <span className="tel">{num.replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3")}</span>

@@ -157,7 +157,7 @@ export interface LineaPagoCuota {
  * Desglose tributario de un pago de cuotas (SUNAT): la devolución del capital no es una venta y no lleva IGV;
  * solo el interés es el servicio. Dentro de cada cuota el pago cubre primero el interés y luego el capital.
  * `pagadoAntes` = lo ya aplicado a cada cuota por pagos anteriores. El redondeo en efectivo (descuento) se descuenta
- * primero del capital. El total del desglose es exactamente lo cobrado.
+ * primero del capital. La mora pagada va aparte (no afecta). El total del desglose es exactamente lo cobrado.
  */
 export function desglosarPago(
   cuotas: { numero: number; monto: number }[],
@@ -165,6 +165,7 @@ export function desglosarPago(
   pagadoAntes: Map<number, number>,
   redondeo: number,
   exonerado = interesesExonerados(),
+  mora = 0,
 ) {
   const lineas: LineaPagoCuota[] = cuotas.map((c) => {
     const interesPendiente = Math.max(0, (interesPorCuota.get(c.numero) ?? 0) - (pagadoAntes.get(c.numero) ?? 0));
@@ -177,5 +178,6 @@ export function desglosarPago(
   capital -= desdeCapital;
   interes -= Math.min(interes, redondeo - desdeCapital);
   const { gravada, igv } = exonerado ? { gravada: 0, igv: 0 } : separarIgv(interes);
-  return { lineas, capital, interes, inafecta: capital, gravada, exonerada: exonerado ? interes : 0, igv, total: capital + interes };
+  // Mora (interés moratorio): es indemnizatoria, no retribuye un servicio → no afecta a IGV.
+  return { lineas, capital, interes, mora, inafecta: capital + mora, gravada, exonerada: exonerado ? interes : 0, igv, total: capital + interes + mora };
 }

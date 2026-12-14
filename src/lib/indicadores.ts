@@ -25,7 +25,7 @@ export interface Kpis {
   activos: number;
   carteraVigente: Centimos; // capital pendiente de préstamos activos (vigentes + morosos)
   morosos: number;
-  montoMoroso: Centimos; // cuotas vencidas de los morosos
+  montoMoroso: Centimos; // cuotas vencidas + mora de los morosos
   venceHoy: number;
   montoVenceHoy: Centimos;
   venceSemana: number;
@@ -48,7 +48,7 @@ export function calcularKpis(prestamos: PrestamoEvaluado[], pagos: PagoAgencia[]
     activos: ps.filter(activo).length,
     carteraVigente: suma(ps.filter(activo), (p) => p.ev.capitalPendiente),
     morosos: morosos.length,
-    montoMoroso: suma(morosos, (p) => p.ev.deudaVencida),
+    montoMoroso: suma(morosos, (p) => p.ev.deudaVencida + p.ev.moraPendiente),
     venceHoy: hoyL.length,
     montoVenceHoy: suma(hoyL, (p) => cuotaDeHoy(p.ev)),
     venceSemana: semana.length,
@@ -116,7 +116,7 @@ export function listaCobranza<T extends PrestamoEvaluado>(prestamos: T[]) {
       vencimiento: p.ev.proximaCuota!.vencimiento,
       cuotasVencidas: p.ev.cuotas.filter((c) => c.situacion === "vencida").length,
       cuotaHoy: cuotaDeHoy(p.ev),
-      aCobrar: p.ev.deudaVencida + cuotaDeHoy(p.ev),
+      aCobrar: p.ev.deudaVencida + cuotaDeHoy(p.ev) + p.ev.moraPendiente,
     }))
     .sort((a, b) => a.vencimiento.localeCompare(b.vencimiento) || b.aCobrar - a.aCobrar);
 }

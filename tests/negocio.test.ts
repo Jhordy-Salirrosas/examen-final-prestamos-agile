@@ -37,32 +37,55 @@ describe("cronograma (TEA 30 %, cuotas cada 30 días)", () => {
   });
 });
 
-describe("atraso sin mora", () => {
+describe("mora 1 % diario sobre la deuda atrasada", () => {
   // Préstamo S/ 1000 a 2 meses del 2026-10-01: cuota 1 vence 2026-10-31, cuota 2 vence 2026-11-30.
   const plan = generarCronograma(S(1000), 2, "2026-10-01");
   const c1 = plan[0].cuota;
 
-  it("pagar el mismo día del vencimiento: vigente y amarillo", () => {
+  it("pagar el mismo día del vencimiento: sin mora, vigente y amarillo", () => {
     const ev = evaluarPrestamo(plan, [], "2026-10-31");
+    expect(ev.moraPendiente).toBe(0);
     expect(ev.estado).toBe("vigente");
     expect(ev.color).toBe("amarillo");
   });
-  it("un día después es moroso, sin recargo", () => {
+  it("un día después es moroso con 1 % de mora", () => {
     const ev = evaluarPrestamo(plan, [], "2026-11-01");
     expect(ev.estado).toBe("moroso");
     expect(ev.color).toBe("rojo");
-    expect(ev.deudaVencida).toBe(c1);
-    expect(ev.totalCancelar).toBe(c1 + plan[1].cuota);
+    expect(ev.moraPendiente).toBe(Math.round(c1 * 0.01));
+    expect(ev.totalCancelar).toBe(c1 + plan[1].cuota + ev.moraPendiente);
   });
-  it("10 días de atraso: misma deuda", () => {
+  it("10 días de atraso = 10 % de la cuota", () => {
     const ev = evaluarPrestamo(plan, [], "2026-11-10");
     expect(ev.diasAtraso).toBe(10);
-    expect(ev.totalCancelar).toBe(c1 + plan[1].cuota);
+    expect(ev.moraPendiente).toBe(10 * Math.round(c1 * 0.01));
   });
-  it("el pago se aplica a la cuota vencida más antigua", () => {
+  it("amortización parcial: la mora se detiene el resto del mes y se reanuda al mes siguiente sobre el saldo", () => {
+    const moraAl10 = 10 * Math.round(c1 * 0.01);
+    const abono = moraAl10 + Math.round(c1 / 2);
+    const pagos = [{ id: 1, fecha: "2026-11-10", monto: abono }];
+    const ev20 = evaluarPrestamo(plan, pagos, "2026-11-20");
+    expect(ev20.moraPendiente).toBe(0); // detenida del 11 al 30 de noviembre
+    expect(ev20.moraDetenidaHasta).toBe("2026-11-30");
+    expect(ev20.estado).toBe("moroso");
+    const saldo = c1 - Math.round(c1 / 2);
+    // 1 de diciembre: se reanuda sobre el saldo de la cuota 1 + cuota 2 (vencida el 30/11)
+    const ev1dic = evaluarPrestamo(plan, pagos, "2026-12-01");
+    expect(ev1dic.moraPendiente).toBe(Math.round((saldo + plan[1].cuota) * 0.01));
+  });
+  it("el pago se aplica primero a la mora y luego a la cuota más antigua", () => {
     const ev = evaluarPrestamo(plan, [], "2026-12-05", S(50));
     const ap = ev.aplicaciones.get(-1)!;
-    expect(ap.cuotas).toEqual([{ numero: 1, monto: S(50), completa: false }]);
+    expect(ap.mora).toBe(S(50)); // toda la plata se va a la mora acumulada
+    expect(ap.cuotas).toHaveLength(0);
+  });
+  it("ponerse al día (vencido + mora) deja al cliente vigente y en negro esa semana", () => {
+    const ev = evaluarPrestamo(plan, [], "2026-11-05");
+    const pago = ev.deudaVencida + ev.moraPendiente;
+    const despues = evaluarPrestamo(plan, [{ id: 1, fecha: "2026-11-05", monto: pago }], "2026-11-05");
+    expect(despues.estado).toBe("vigente");
+    expect(despues.moraPendiente).toBe(0);
+    expect(despues.color).toBe("negro");
   });
 });
 
@@ -162,17 +185,22 @@ describe("deuda total desglosada", () => {
     // Abono parcial a la cuota 1 (S/ 50): cubre primero su interés (S/ 110.52).
     const ev = evaluarPrestamo(plan, [{ id: 1, fecha: "2026-01-10", monto: S(50) }], "2026-02-15");
     expect(ev.capitalPendiente).toBe(S(5000));
-    expect(ev.capitalPendiente + ev.interesPendiente).toBe(ev.totalCancelar);
+    expect(ev.capitalPendiente + ev.interesPendiente + ev.moraPendiente).toBe(ev.totalCancelar);
     expect(ev.diasParaExtrajudicial).toBe(365 - 15);
   });
 });
 
 describe("colores y vista inicial", () => {
   const hoy = "2026-12-13";
-  it("vence hoy = amarillo; vence en 1–7 días = verde; más adelante sin color", () => {
-    expect(evaluarPrestamo(generarCronograma(S(500), 3, "2026-11-13"), [], hoy).color).toBe("amarillo");
-    expect(evaluarPrestamo(generarCronograma(S(500), 3, "2026-11-18"), [], hoy).color).toBe("verde");
-    expect(evaluarPrestamo(generarCronograma(S(500), 3, "2026-11-28"), [], hoy).color).toBe("ninguno");
+  it("vence hoy = amarillo; vence en la semana actual (lunes a domingo) = verde; pagada = negro", () => {
+    const miercoles = "2026-12-09"; // semana del lunes 07 al domingo 13
+    expect(evaluarPrestamo(generarCronograma(S(500), 3, "2026-11-09"), [], miercoles).color).toBe("amarillo"); // vence 09/12
+    expect(evaluarPrestamo(generarCronograma(S(500), 3, "2026-11-13"), [], miercoles).color).toBe("verde"); // vence 13/12 (domingo)
+    expect(evaluarPrestamo(generarCronograma(S(500), 3, "2026-11-14"), [], miercoles).color).toBe("ninguno"); // vence 14/12: otra semana
+    const plan = generarCronograma(S(500), 3, "2026-11-13");
+    const pagada = evaluarPrestamo(plan, [{ id: 1, fecha: miercoles, monto: plan[0].cuota }], miercoles);
+    expect(pagada.color).toBe("negro"); // la cuota de esta semana ya se pagó
+    expect(visibleEnVistaInicial(pagada)).toBe(true);
   });
   it("vista inicial: vigentes con cuota en el mes actual y morosos; no pagados/extrajudiciales", () => {
     const delMes = evaluarPrestamo(generarCronograma(S(500), 3, "2026-11-28"), [], hoy); // vence 28/12
