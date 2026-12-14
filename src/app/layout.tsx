@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import RecargaVersion from "./componentes/RecargaVersion";
 import "./globals.css";
 import { leerSesion } from "@/lib/sesion";
 import { formatoFecha, formatoFechaLarga } from "@/lib/fechas";
@@ -17,7 +18,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   if (!s) {
     return (
       <html lang="es">
-        <body>{children}</body>
+        <body>{children}<RecargaVersion /></body>
       </html>
     );
   }
@@ -55,6 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div className="pie">Préstamos personales a sola firma · TEA 30 % · Next.js + Supabase</div>
           </div>
         </div>
+        <RecargaVersion />
       </body>
     </html>
   );
