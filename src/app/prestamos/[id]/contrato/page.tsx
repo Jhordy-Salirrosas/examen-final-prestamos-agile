@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { domicilioEstablecimiento, emisor } from "@/lib/boleta";
+import { emisor, establecimiento } from "@/lib/boleta";
 import { armarContrato } from "@/lib/contrato";
 import { cargarPrestamos } from "@/lib/repositorio";
 import { sesionLectura } from "@/lib/sesion";
@@ -15,11 +15,13 @@ export default async function ContratoPrestamo({ params }: { params: Promise<{ i
   const s = await sesionLectura();
   const [p] = await cargarPrestamos(db(), s.hoy, { prestamoId: Number(id) });
   if (!p) notFound();
+  const est = establecimiento(p.agencia);
   const c = armarContrato({
     codigo: p.codigo,
     fecha: p.fecha,
     agencia: p.agencia,
-    direccionAgencia: domicilioEstablecimiento(p.agencia),
+    direccionAgencia: est.direccion,
+    agenciaDemo: est.demo,
     asesor: p.asesor,
     emisor: emisor(),
     cliente: {

@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { arqueoDe } from "@/lib/caja";
-import { domicilioEstablecimiento, emisor } from "@/lib/boleta";
+import { emisor, establecimiento } from "@/lib/boleta";
 import { sesionAsesor } from "@/lib/sesion";
 import FormNuevoPrestamo from "./FormNuevoPrestamo";
 
@@ -30,7 +30,8 @@ export default async function NuevoPrestamo() {
         efectivoCaja={arqueo.esperado}
         asesor={s.usuario.nombre}
         emisor={emisor()}
-        direccionAgencia={domicilioEstablecimiento(s.usuario.agencia)}
+        direccionAgencia={establecimiento(s.usuario.agencia).direccion}
+        agenciaDemo={establecimiento(s.usuario.agencia).demo}
       />
     </>
   );

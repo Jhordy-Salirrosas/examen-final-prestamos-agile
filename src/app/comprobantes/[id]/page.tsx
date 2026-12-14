@@ -7,6 +7,7 @@ import { formatoFecha } from "@/lib/fechas";
 import { codigoPrestamo, obtenerComprobante } from "@/lib/repositorio";
 import { ETIQUETA_ESTADO, ETIQUETA_MEDIO, soles, type EstadoPrestamo } from "@/lib/negocio";
 import {
+  establecimiento,
   cadenaQrSunat,
   domicilioEstablecimiento,
   emisor,
@@ -114,6 +115,11 @@ export default async function ComprobantePago({
         </div>
       ) : null}
 
+      {(e.demo || establecimiento(c.agencia_pago).demo) && (
+        <div className="aviso-demo" data-testid="aviso-demo-emisor">
+          DATOS DE DEMOSTRACIÓN: razón social, RUC o domicilio del emisor no configurados (variables EMISOR_* y AGENCIA_*_DIRECCION). Sin validez tributaria.
+        </div>
+      )}
       <div className="recibo boleta" data-testid="boleta" data-tipo-comprobante={esFactura ? "factura" : "boleta"}>
         <div className="cabecera">
           <div>

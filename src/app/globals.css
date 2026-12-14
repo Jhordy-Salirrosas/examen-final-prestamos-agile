@@ -367,34 +367,43 @@ th.col-cliente { min-width: 220px; }
 .contrato { font-size: 12.5px; line-height: 1.45; }
 .contrato .derecha { text-align: right; font-size: 12px; }
 .contrato .derecha b:first-child { font-size: 13px; color: var(--azul); }
-.contrato-borrador { border: 2px dashed #d97706; background: #fffbeb; color: #92400e; font-weight: 700; text-align: center; padding: 6px 10px; border-radius: 8px; margin-bottom: 10px; }
+.contrato-borrador { border: 2px dashed #d97706; background: #fffbeb; color: #92400e; font-weight: 800; text-align: center; padding: 6px 10px; border-radius: 8px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: .02em; }
+.aviso-demo { border: 2px solid #b91c1c; background: #fef2f2; color: #991b1b; font-weight: 700; padding: 6px 10px; border-radius: 8px; margin: 0 auto 10px; max-width: 820px; font-size: 12px; }
+.aviso-completar { border: 1px solid #d97706; background: #fffbeb; color: #92400e; padding: 6px 10px; border-radius: 8px; margin-bottom: 10px; font-size: 12px; }
+mark.por-completar { background: #fde68a; color: #78350f; font-weight: 700; padding: 0 2px; }
 .contrato-intro { text-align: justify; margin: 0 0 10px; }
 .hoja-resumen { border: 1.5px solid var(--azul); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; break-inside: avoid; }
 .hoja-resumen h3, .anexo-cronograma h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--azul); }
-.hr-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.hr-grid div { background: #f7f9fc; border: 1px solid var(--borde); border-radius: 6px; padding: 5px 7px; }
-.hr-grid span { display: block; font-size: 10.5px; color: var(--suave); text-transform: uppercase; letter-spacing: .03em; }
-.hr-grid b { font-size: 14px; }
-.hr-grid small { display: block; font-size: 10px; color: var(--suave); line-height: 1.25; }
+.hoja-resumen table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.hoja-resumen th, .hoja-resumen td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+.hoja-resumen th { width: 30%; font-weight: 600; color: var(--suave); }
+.hoja-resumen tr.destacada th, .hoja-resumen tr.destacada td { background: #eef4ff; color: #0f2742; font-size: 13px; }
+.hoja-resumen .detalle { color: var(--suave); font-size: 11px; }
 .clausula { margin-bottom: 6px; break-inside: avoid; }
-.clausula h4 { margin: 0 0 2px; font-size: 12.5px; }
+.clausula h4 { margin: 0 0 2px; font-size: 12.5px; break-after: avoid; }
 .clausula p { margin: 0 0 3px; text-align: justify; }
 .anexo-cronograma { margin-top: 10px; }
+.anexo-cronograma h3 { break-after: avoid; }
 .anexo-cronograma table { width: 100%; font-size: 11.5px; }
 .anexo-cronograma th, .anexo-cronograma td { padding: 3px 6px; }
-.contrato-cierre { margin: 12px 0 0; }
-.contrato-firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 18px; break-inside: avoid; }
+.anexo-cronograma tr { break-inside: avoid; }
+.anexo-cronograma thead { display: table-header-group; }
+.anexo-cronograma tfoot { display: table-row-group; }
+.cierre-firmas { break-inside: avoid; page-break-inside: avoid; margin-top: 12px; }
+.contrato-cierre { margin: 0; }
+.contrato-firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 10px; }
 .firma-bloque { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.firma-bloque .huella { width: 74px; height: 88px; border: 1px dashed #888; border-radius: 6px; display: grid; place-items: end center; padding-bottom: 4px; font-size: 10px; color: #888; align-self: flex-end; }
-.firma-bloque .huella.sello { border-radius: 50%; width: 88px; height: 88px; place-items: center; }
-.firma-bloque .linea { border-top: 1px solid #333; padding-top: 4px; width: 100%; text-align: center; font-size: 11.5px; margin-top: 26px; }
+.firma-bloque .espacios { display: flex; gap: 10px; align-self: flex-end; }
+.firma-bloque .huella { width: 74px; height: 88px; border: 1px dashed #888; border-radius: 6px; display: grid; place-items: end center; padding-bottom: 4px; font-size: 10px; color: #888; text-align: center; }
+.firma-bloque .huella.sello { border-radius: 50%; width: 88px; height: 88px; place-items: center; padding: 6px; }
+.firma-bloque .linea { border-top: 1px solid #333; padding-top: 4px; width: 100%; text-align: center; font-size: 11.5px; margin-top: 30px; }
 .modal-contrato { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 42, .55); overflow-y: auto; padding: 24px 12px; }
-.modal-contrato .acciones-doc { position: sticky; top: 0; z-index: 1; background: transparent; }
-@media (max-width: 760px) { .hr-grid { grid-template-columns: repeat(2, 1fr); } .contrato-firmas { grid-template-columns: 1fr; } }
+.modal-contrato .acciones-doc { position: sticky; top: 0; z-index: 1; }
+@media (max-width: 760px) { .contrato-firmas { grid-template-columns: 1fr; } .hoja-resumen th { width: 40%; } }
 @media print {
   body:has(> .modal-contrato) > *:not(.modal-contrato) { display: none !important; }
   .modal-contrato { position: static; background: none; padding: 0; overflow: visible; }
   .contrato { font-size: 10.5px; }
-  .hr-grid div, .logo-doc { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  @page { margin: 12mm; }
+  .hoja-resumen tr.destacada th, .hoja-resumen tr.destacada td, .logo-doc, .contrato-borrador, .aviso-demo, mark.por-completar { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+@page { size: A4; margin: 14mm 12mm 16mm; @bottom-right { content: "Página " counter(page) " de " counter(pages); font-size: 9px; color: #666; } }

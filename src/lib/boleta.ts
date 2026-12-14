@@ -1,40 +1,66 @@
-// Boleta de venta electrónica (SUNAT, tipo de documento 03).
+// Boleta (03) y factura (01) electrónicas SUNAT.
 // Los importes del sistema ya incluyen IGV y se manejan en céntimos;
 // aquí se separan la operación gravada y el IGV (18 %) sin cambiar el total.
-// Los datos del emisor son configurables por variables de entorno: los
-// valores por defecto son de demostración para el examen y deben
-// reemplazarse por el RUC, la razón social y el domicilio fiscal reales
-// antes de emitir comprobantes con validez tributaria.
+// Los datos del emisor (prestamista) y de sus agencias se configuran por variables de entorno (Vercel):
+//   EMISOR_RUC, EMISOR_RAZON_SOCIAL, EMISOR_NOMBRE_COMERCIAL, EMISOR_DOMICILIO_FISCAL y
+//   AGENCIA_<NOMBRE>_DIRECCION (p. ej. AGENCIA_TRUJILLO_DIRECCION).
+// Si falta alguno se usan los datos de DEMOSTRACIÓN del examen (DATOS_DEMO) y el emisor queda marcado con
+// demo = true: la boleta, la factura y el contrato lo avisan en pantalla y en el papel.
 
 export interface Emisor {
   ruc: string;
   razonSocial: string;
   nombreComercial: string;
   domicilioFiscal: string;
+  /** true si falta alguna variable EMISOR_*: se están usando datos de demostración. */
+  demo: boolean;
 }
 
+/** Únicos valores de demostración (solo se usan si faltan las variables de entorno). */
+export const DATOS_DEMO = {
+  ruc: "20612345679",
+  razonSocial: "PRÉSTAMOS COSTA NORTE S.A.C.",
+  nombreComercial: "Préstamos Costa Norte",
+  domicilioFiscal: "Av. José Pardo N.° 123, Chimbote, Santa, Áncash",
+  agencias: {
+    CHIMBOTE: "Av. José Pardo N.° 123, Chimbote, Santa, Áncash",
+    TRUJILLO: "Jr. Pizarro N.° 456, Trujillo, Trujillo, La Libertad",
+    CHICLAYO: "Av. Balta N.° 789, Chiclayo, Chiclayo, Lambayeque",
+    PIURA: "Av. Sánchez Cerro N.° 321, Piura, Piura, Piura",
+    TUMBES: "Jr. Bolívar N.° 654, Tumbes, Tumbes, Tumbes",
+  } as Record<string, string>,
+} as const;
+
+const env = (k: string) => (process.env[k] ?? "").trim();
+
 export function emisor(): Emisor {
+  const ruc = env("EMISOR_RUC");
+  const razonSocial = env("EMISOR_RAZON_SOCIAL");
+  const domicilioFiscal = env("EMISOR_DOMICILIO_FISCAL");
   return {
-    ruc: process.env.EMISOR_RUC ?? "20612345679",
-    razonSocial: process.env.EMISOR_RAZON_SOCIAL ?? "PRÉSTAMOS COSTA NORTE S.A.C.",
-    nombreComercial: "Préstamos Costa Norte",
-    domicilioFiscal:
-      process.env.EMISOR_DOMICILIO_FISCAL ??
-      "Av. José Pardo N.° 123, Chimbote, Santa, Áncash",
+    ruc: ruc || DATOS_DEMO.ruc,
+    razonSocial: razonSocial || DATOS_DEMO.razonSocial,
+    nombreComercial: env("EMISOR_NOMBRE_COMERCIAL") || DATOS_DEMO.nombreComercial,
+    domicilioFiscal: domicilioFiscal || DATOS_DEMO.domicilioFiscal,
+    demo: !ruc || !razonSocial || !domicilioFiscal,
   };
 }
 
-// Dirección del establecimiento (agencia) donde se emite la boleta.
-const ESTABLECIMIENTOS: Record<string, string> = {
-  CHIMBOTE: "Av. José Pardo N.° 123, Chimbote, Santa, Áncash",
-  TRUJILLO: "Jr. Pizarro N.° 456, Trujillo, Trujillo, La Libertad",
-  CHICLAYO: "Av. Balta N.° 789, Chiclayo, Chiclayo, Lambayeque",
-  PIURA: "Av. Sánchez Cerro N.° 321, Piura, Piura, Piura",
-  TUMBES: "Jr. Bolívar N.° 654, Tumbes, Tumbes, Tumbes",
-};
+/** Clave de la variable de entorno con la dirección de una agencia: AGENCIA_TRUJILLO_DIRECCION. */
+export function variableAgencia(agencia: string): string {
+  const k = agencia.trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z0-9]+/g, "_");
+  return `AGENCIA_${k}_DIRECCION`;
+}
+
+/** Dirección del establecimiento (agencia) donde se emite el comprobante o se firma el contrato. */
+export function establecimiento(agencia: string): { direccion: string; demo: boolean } {
+  const propia = env(variableAgencia(agencia));
+  if (propia) return { direccion: propia, demo: false };
+  return { direccion: DATOS_DEMO.agencias[agencia.trim().toUpperCase()] ?? emisor().domicilioFiscal, demo: true };
+}
 
 export function domicilioEstablecimiento(agencia: string): string {
-  return ESTABLECIMIENTOS[agencia.trim().toUpperCase()] ?? emisor().domicilioFiscal;
+  return establecimiento(agencia).direccion;
 }
 
 export const TASA_IGV = 0.18;

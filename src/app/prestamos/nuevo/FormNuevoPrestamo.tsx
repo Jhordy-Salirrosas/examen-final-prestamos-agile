@@ -41,6 +41,7 @@ export default function FormNuevoPrestamo({
   asesor,
   emisor,
   direccionAgencia,
+  agenciaDemo,
 }: {
   hoy: string;
   agencia: string;
@@ -48,6 +49,7 @@ export default function FormNuevoPrestamo({
   asesor: string;
   emisor: Emisor;
   direccionAgencia: string;
+  agenciaDemo: boolean;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [contrato, setContrato] = useState<ContratoArmado | null>(null);
@@ -129,6 +131,7 @@ export default function FormNuevoPrestamo({
       fecha,
       agencia,
       direccionAgencia,
+      agenciaDemo,
       asesor,
       emisor,
       cliente: esRuc20
@@ -443,8 +446,7 @@ export default function FormNuevoPrestamo({
             </div>
           )}
           <div className="fila" style={{ marginBottom: 8 }}>
-            <button type="button" className="sec" onClick={verContrato} disabled={!puedeVerContrato} data-testid="boton-ver-contrato"
-              title={puedeVerContrato ? "Muestra el contrato completo tal como quedaría" : "Primero identifique al cliente e ingrese monto y plazo"}>
+            <button type="button" className="sec" onClick={verContrato} disabled={!puedeVerContrato} data-testid="boton-ver-contrato">
               Ver contrato
             </button>
             {!puedeVerContrato && <small className="muted">Identifique al cliente e ingrese monto y plazo para ver el contrato.</small>}
