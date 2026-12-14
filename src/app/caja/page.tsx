@@ -31,7 +31,7 @@ export default async function CajaPage({ searchParams }: { searchParams: Promise
           <p className="subtitulo">{formatoFechaLarga(s.hoy)} · Apertura con remesa Hermes de bóveda, movimientos del día y cierre con arqueo.</p>
         </div>
         <span className={`etiqueta ${s.cajaAbierta ? "e-verde" : "e-rojo"}`} style={{ fontSize: 13 }}>
-          {s.cajaAbierta ? `Abierta desde las ${hora(caja!.abierta_en)}` : caja ? "Cerrada" : "Sin abrir"}
+          {s.cajaAbierta ? `Caja del ${formatoFecha(caja!.fecha)} · abierta desde las ${hora(caja!.abierta_en)}` : caja ? `Caja del ${formatoFecha(caja.fecha)} · cerrada` : "Sin abrir"}
         </span>
       </div>
       {sp.reinicio === "ok" && <div className="alerta ok">Datos de demostración reiniciados en Supabase.</div>}
@@ -73,7 +73,10 @@ export default async function CajaPage({ searchParams }: { searchParams: Promise
           <ResumenArqueo a={a} caja={caja} />
           <div className="panel separado">
             <h2>Movimientos del día</h2>
-            <p className="nota">Los cobros y desembolsos se registran solos al operar; Yape y transferencias no cambian el efectivo.</p>
+            <p className="nota">
+              Los cobros y desembolsos se registran solos al operar; Yape y transferencias no cambian el efectivo.
+              {s.simulada && " Con fecha simulada, la columna Hora muestra el reloj real del equipo."}
+            </p>
             <TablaMovimientos movs={movs} />
           </div>
           {caja.estado === "abierta" ? (
@@ -85,7 +88,7 @@ export default async function CajaPage({ searchParams }: { searchParams: Promise
               <div className="panel">
                 <h2>Cierre de caja (arqueo)</h2>
                 <p className="nota">Cuente billetes y monedas. Al cerrar, los módulos quedan bloqueados hasta la siguiente apertura.</p>
-                <FormCierre cajaId={caja.id} esperado={a.esperado} denominaciones={DENOMINACIONES} simulada={s.simulada} />
+                <FormCierre cajaId={caja.id} esperado={a.esperado} denominaciones={DENOMINACIONES} simulada={s.simulada} digitales={a.cobrosDigitales} />
               </div>
             </div>
           ) : (

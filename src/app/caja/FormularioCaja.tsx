@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { abrirCajaAccion, cerrarCajaAccion, remesaAccion } from "../acciones";
 import { Errores } from "../componentes/ui";
+import { useEnvioUnico } from "../componentes/envioUnico";
 import { desglosarDenominaciones, soles } from "@/lib/negocio";
 
 export function FormApertura({ sugerido, responsable }: { sugerido: { codigo: string; precinto: string; monto: number }; responsable: string }) {
@@ -43,11 +44,12 @@ export function FormApertura({ sugerido, responsable }: { sugerido: { codigo: st
 
 export function FormRemesa() {
   const [estado, accion, enviando] = useActionState(remesaAccion, { errores: [] });
+  const envioUnico = useEnvioUnico(enviando);
   const [tipo, setTipo] = useState("remesa_ingreso");
   const [codigo, setCodigo] = useState("");
   const [monto, setMonto] = useState("");
   return (
-    <form action={accion}>
+    <form action={accion} onSubmit={envioUnico}>
       <div className="fila">
         <div className="campo">
           <label htmlFor="tipo-remesa">Tipo</label>
@@ -72,8 +74,9 @@ export function FormRemesa() {
   );
 }
 
-export function FormCierre({ cajaId, esperado, denominaciones, simulada = false }: { cajaId: number; esperado: number; denominaciones: number[]; simulada?: boolean }) {
+export function FormCierre({ cajaId, esperado, denominaciones, simulada = false, digitales = 0 }: { cajaId: number; esperado: number; denominaciones: number[]; simulada?: boolean; digitales?: number }) {
   const [estado, accion, enviando] = useActionState(cerrarCajaAccion, { errores: [] });
+  const envioUnico = useEnvioUnico(enviando);
   const [cant, setCant] = useState<Record<string, string>>({});
   const [obs, setObs] = useState("");
   const declarado = denominaciones.reduce((t, v) => t + (Number(cant[v]) || 0) * Math.round(v * 100), 0);
@@ -91,10 +94,12 @@ export function FormCierre({ cajaId, esperado, denominaciones, simulada = false 
       onSubmit={(e) => {
         const ok = window.confirm(
           `¿Cerrar la caja y registrar el arqueo?\n\nEsperado (sistema): ${soles(esperado)}\nDeclarado (contado): ${soles(declarado)}\n` +
-            `Diferencia: ${diferencia > 0 ? "+" : ""}${soles(diferencia)} (${diferencia === 0 ? "cuadra" : diferencia > 0 ? "sobrante" : "faltante"})\n\n` +
+            `Diferencia: ${diferencia > 0 ? "+" : ""}${soles(diferencia)} (${diferencia === 0 ? "cuadra" : diferencia > 0 ? "sobrante" : "faltante"})\n` +
+            `Cobros digitales (Yape/transferencia, no entran al efectivo): ${soles(digitales)} — concílielos con el aplicativo y el banco.\n\n` +
             "Esta acción no se puede deshacer: los módulos quedarán bloqueados hasta la siguiente apertura.",
         );
         if (!ok) e.preventDefault();
+        else envioUnico(e);
       }}
     >
       <input type="hidden" name="caja" value={cajaId} />

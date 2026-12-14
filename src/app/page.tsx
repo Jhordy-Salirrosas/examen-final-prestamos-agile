@@ -24,6 +24,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
   const q = (sp.q ?? "").trim();
   const estado = (sp.estado ?? "") as EstadoPrestamo | "";
   const buscando = Boolean(q || estado);
+  const todosEstados = estado === ("todos" as string);
   const miAgencia: number | null = s.usuario.agencia_id;
   // La cartera del asesor es SOLO su agencia (los préstamos de otras agencias se ven en Consulta, para cobro interagencia).
   const ambito = todos.filter((p) => p.agenciaId === miAgencia);
@@ -36,7 +37,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
     // Búsqueda en la cartera de la agencia: cualquier estado (pagados y extrajudiciales incluidos).
     const qn = sinTildes(q);
     lista = ambito.filter((p) => {
-      if (estado && p.ev.estado !== estado) return false;
+      if (estado && !todosEstados && p.ev.estado !== estado) return false;
       if (!qn) return true;
       const texto = sinTildes(`${p.cliente.nombre} ${p.cliente.dni} ${p.codigo}`);
       return qn.split(/\s+/).every((t) => texto.includes(t));
@@ -162,7 +163,7 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
               id="estado"
               name="estado"
               defaultValue={estado}
-              opciones={[["", "Todos"], ["vigente", "Vigente"], ["moroso", "Moroso"], ["pagado", "Pagado"], ["extrajudicial", "Extrajudicial"]]}
+              opciones={[["", "Vista inicial (vigentes del mes y morosos)"], ["todos", "Todos los estados"], ["vigente", "Vigente"], ["moroso", "Moroso"], ["pagado", "Pagado"], ["extrajudicial", "Extrajudicial"]]}
             />
           </div>
           <button type="submit">Buscar</button>

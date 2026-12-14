@@ -15,7 +15,7 @@ export function deDate(d: Date): Fecha {
 }
 
 export function esFechaValida(f: unknown): f is Fecha {
-  if (typeof f !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+  if (typeof f !== "string" || !/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(f)) return false;
   return deDate(aDate(f)) === f;
 }
 

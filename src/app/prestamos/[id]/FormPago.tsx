@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
+import { useEnvioUnico } from "../../componentes/envioUnico";
 import { formatoFecha } from "@/lib/fechas";
 import { aCentimos, decimalesDe, efectivoRedondeado, evaluarPrestamo, redondeoEfectivo, soles, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
 
@@ -17,8 +18,11 @@ export default function FormPago(props: {
 }) {
   const { prestamoId, plan, pagos, hoy, agenciaCobra, agenciaPrestamo } = props;
   const [estado, accion, enviando] = useActionState(pagar, { errores: [] });
+  const envioUnico = useEnvioUnico(enviando);
   const [monto, setMonto] = useState("");
   const [medio, setMedio] = useState<MedioPago>("efectivo");
+  // Atajo elegido: al cambiar el medio se recalcula su monto (efectivo redondea a S/ 0.10; Yape/transferencia van exactos).
+  const [atajoElegido, setAtajoElegido] = useState<string | null>(null);
   const [montoEnviado, setMontoEnviado] = useState<string | null>(null);
   const ev = useMemo(() => evaluarPrestamo(plan, pagos, hoy), [plan, pagos, hoy]);
   const montoVacio = monto.trim() === "";
@@ -33,6 +37,8 @@ export default function FormPago(props: {
     [monto, medio, plan, pagos, hoy],
   );
   const ap = simulacion?.aplicaciones.get(-1);
+  // Pago digital que dejaría céntimos sueltos (< S/ 0.10) en una cuota: se sugiere cobrar el monto exacto.
+  const residuo = !esEfectivoMedio(medio) && simulacion ? simulacion.cuotas.find((c) => c.pendiente > 0 && c.pendiente < 10 && ap?.cuotas.some((x) => x.numero === c.numero)) : undefined;
 
   if (!agenciaCobra) return <div className="alerta error" data-testid="pago-bloqueado">Su caja está cerrada: abra la caja de su agencia para registrar cobros (también los interagencia).</div>;
   if (ev.estado === "pagado") return <div className="alerta ok">Préstamo cancelado. No tiene deuda pendiente.</div>;
@@ -53,7 +59,7 @@ export default function FormPago(props: {
   const maxEfectivo = (efectivoRedondeado(ev.totalCancelar) / 100).toFixed(1);
 
   return (
-    <form action={accion} onSubmit={() => setMontoEnviado(monto)}>
+    <form action={accion} onSubmit={(e) => { if (envioUnico(e)) setMontoEnviado(monto); }}>
       <input type="hidden" name="prestamo" value={prestamoId} />
       <p className="muted" style={{ marginTop: 0 }}>
         El pago se aplica a la cuota vencida más antigua y luego a las siguientes; el excedente adelanta cuotas
@@ -67,7 +73,10 @@ export default function FormPago(props: {
             type="button"
             className="sec chico"
             data-atajo={t}
-            onClick={() => setMonto(esEfectivo ? (valorAtajo(v) / 100).toFixed(1) : (v / 100).toFixed(2))}
+            onClick={() => {
+              setAtajoElegido(t);
+              setMonto(esEfectivo ? (valorAtajo(v) / 100).toFixed(1) : (v / 100).toFixed(2));
+            }}
           >
             {t}: {soles(valorAtajo(v))}
           </button>
@@ -89,7 +98,10 @@ export default function FormPago(props: {
             onChange={(e) => {
               // Efectivo: máximo 1 decimal; Yape/transferencia: máximo 2. No se dejan escribir más.
               const v = e.target.value;
-              if (decimalesDe(v) <= (esEfectivo ? 1 : 2)) setMonto(v);
+              if (decimalesDe(v) <= (esEfectivo ? 1 : 2)) {
+                setMonto(v);
+                setAtajoElegido(null);
+              }
             }}
           />
           <small>
@@ -104,7 +116,18 @@ export default function FormPago(props: {
           <div className="medios" role="radiogroup" aria-labelledby="medio-etq">
             {([["efectivo", "Efectivo"], ["yape", "Yape"], ["transferencia", "Transferencia"]] as const).map(([v, t]) => (
               <label key={v}>
-                <input type="radio" name="medio" value={v} checked={medio === v} onChange={() => setMedio(v)} />
+                <input
+                  type="radio"
+                  name="medio"
+                  value={v}
+                  checked={medio === v}
+                  onChange={() => {
+                    setMedio(v);
+                    const a = atajos.find(([t]) => t === atajoElegido);
+                    if (a) setMonto(v === "efectivo" ? (efectivoRedondeado(a[1]) / 100).toFixed(1) : (a[1] / 100).toFixed(2));
+                    else if (v === "efectivo" && decimalesDe(monto) > 1) setMonto(monto.slice(0, monto.indexOf(".") + 2));
+                  }}
+                />
                 {t}
               </label>
             ))}
@@ -125,6 +148,15 @@ export default function FormPago(props: {
         </div>
       </div>
       <Errores errores={errores} />
+      {residuo && (
+        <div className="alerta warn" data-testid="aviso-residuo">
+          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En Yape/transferencia no hay
+          redondeo: cobre el monto exacto para no emitir otro comprobante por céntimos.{" "}
+          <button type="button" className="sec chico" onClick={() => setMonto(((centimos + residuo.pendiente) / 100).toFixed(2))}>
+            Cobrar {soles(centimos + residuo.pendiente)}
+          </button>
+        </div>
+      )}
       {ap && simulacion && (
         <div className="alerta info">
           <b>Aplicación del pago al {formatoFecha(hoy)}:</b>
@@ -144,4 +176,8 @@ export default function FormPago(props: {
       </button>
     </form>
   );
+}
+
+function esEfectivoMedio(m: MedioPago) {
+  return m === "efectivo";
 }

@@ -52,7 +52,11 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
           <button type="submit">Buscar en todas las agencias</button>
           {q && <Link href="/consulta" className="boton sec">Limpiar</Link>}
         </form>
-        {q && !valida && <div className="alerta warn" style={{ marginTop: 12 }}>Escriba al menos 4 caracteres (DNI, código o nombre).</div>}
+        {sp.q !== undefined && !valida && (
+          <div className="alerta warn" style={{ marginTop: 12 }} data-testid="aviso-busqueda">
+            {q ? "Escriba al menos 4 caracteres (DNI, código o nombre)." : "Ingrese el DNI, el código del préstamo o el nombre del cliente para buscar."}
+          </div>
+        )}
         {valida && (
           <>
             {otras > 0 && (

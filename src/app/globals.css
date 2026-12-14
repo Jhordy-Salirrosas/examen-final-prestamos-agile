@@ -298,7 +298,12 @@ th.col-cliente { min-width: 220px; }
   .lateral { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; }
   .marca { padding: 4px; }
   .nav { flex-direction: row; flex-wrap: wrap; }
-  .nav .grupo, .lateral .usuario { display: none; }
+  .nav .grupo { display: none; }
+  /* En móvil solo queda visible el botón Cerrar sesión del bloque de usuario. */
+  .lateral .usuario { margin: 0 0 0 auto; padding: 0; background: none; font-size: 0; }
+  .lateral .usuario b { display: none; }
+  .lateral .usuario form { margin-top: 0 !important; }
+  .lateral .usuario .salir { width: auto; font-size: 13px; }
   .barra-sup { position: static; padding: 10px 14px; }
   .controles-sesion { margin-left: 0; }
   .aviso-fecha { padding: 7px 14px; }

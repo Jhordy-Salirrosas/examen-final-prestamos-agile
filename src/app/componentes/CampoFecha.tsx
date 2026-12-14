@@ -30,7 +30,7 @@ export default function CampoFecha({
       required={required}
       disabled={disabled}
       pattern="\d{2}/\d{2}/\d{4}"
-      title="Formato dd/mm/aaaa"
+      title={invalido ? "Fecha no válida: use dd/mm/aaaa con un año entre 2000 y 2100" : "Formato dd/mm/aaaa"}
       aria-invalid={invalido || undefined}
       className={invalido ? "invalido" : undefined}
       onChange={(e) => {
