@@ -1,7 +1,7 @@
 import { leerSesion } from "@/lib/sesion";
 import { db } from "@/lib/db";
 import { crearPreferencia } from "@/lib/mercadopago";
-import { soles, validarPago } from "@/lib/negocio";
+import { MP_MONTO_MINIMO, soles, validarPago } from "@/lib/negocio";
 import { cargarPrestamos, codigoPrestamo, ErrorNegocio } from "@/lib/repositorio";
 
 /**
@@ -24,6 +24,8 @@ export async function POST(request: Request) {
   if (!/^\d+(\.\d{1,2})?$/.test(texto) || Number(texto) <= 0 || Number(texto) > 10000)
     return Response.json({ error: "Monto no válido: mayor a 0, hasta S/ 10 000 y con máximo 2 decimales." }, { status: 400 });
   const monto = Math.round(Number(texto) * 100);
+  if (monto < MP_MONTO_MINIMO)
+    return Response.json({ error: `Mercado Pago acepta cobros desde ${soles(MP_MONTO_MINIMO)}: para montos menores cobre en efectivo.` }, { status: 400 });
   const origen = new URL(request.url).origin;
 
   try {

@@ -27,6 +27,8 @@ export const MEDIOS_PAGO: MedioPago[] = ["efectivo", "yape", "transferencia", "m
 /** Medios que se registran directo en "Registrar pago". Mercado Pago se registra al volver aprobado del checkout;
  *  Yape y transferencia ya no se ofrecen, pero se siguen leyendo en pagos antiguos. */
 export const MEDIOS_REGISTRO_DIRECTO: MedioPago[] = ["efectivo"];
+/** Monto mínimo por cobro con Mercado Pago, en céntimos (S/ 1.00 por defecto; configurable con NEXT_PUBLIC_MP_MONTO_MINIMO en soles). */
+export const MP_MONTO_MINIMO: Centimos = Math.round(Number(process.env.NEXT_PUBLIC_MP_MONTO_MINIMO || 1) * 100) || 100;
 export const ETIQUETA_MEDIO: Record<string, string> = {
   efectivo: "Efectivo",
   yape: "Yape",

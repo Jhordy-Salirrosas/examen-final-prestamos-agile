@@ -3,6 +3,9 @@ import { MercadoPagoConfig, Payment, Preference } from "mercadopago";
 import type { Fecha } from "./fechas";
 import { ErrorNegocio, registrarPago, type Q } from "./repositorio";
 
+/** Credenciales de prueba (Sandbox): el Access Token empieza con "TEST-". */
+export const esSandbox = () => (process.env.MP_ACCESS_TOKEN ?? "").startsWith("TEST-");
+
 function cliente() {
   const accessToken = process.env.MP_ACCESS_TOKEN;
   if (!accessToken) throw new ErrorNegocio(["Mercado Pago no está configurado (falta MP_ACCESS_TOKEN)."]);
@@ -33,11 +36,12 @@ export async function crearPreferencia(d: {
       external_reference: d.referencia ? aReferencia(d.referencia) : `LIBRE-${Date.now()}`,
       metadata,
       back_urls: { success: `${d.volver}${sep}estado=aprobado`, pending: `${d.volver}${sep}estado=pendiente`, failure: `${d.volver}${sep}estado=rechazado` },
-      // auto_return solo se acepta con URL públicas (https), no con localhost.
+      // Vuelve solo a la app al aprobarse. Mercado Pago lo rechaza con back_urls http (localhost): ahí se vuelve con «Volver al sitio».
       ...(d.volver.startsWith("https://") ? { auto_return: "approved" } : {}),
     },
   });
-  return { id: p.id!, initPoint: p.init_point };
+  const sandbox = esSandbox();
+  return { id: p.id!, initPoint: (sandbox ? p.sandbox_init_point : p.init_point) ?? p.init_point, sandbox };
 }
 
 /**

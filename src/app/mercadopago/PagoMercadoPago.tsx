@@ -8,7 +8,7 @@ const PUBLIC_KEY = process.env.NEXT_PUBLIC_MP_PUBLIC_KEY;
 if (typeof window !== "undefined" && PUBLIC_KEY) initMercadoPago(PUBLIC_KEY, { locale: "es-PE" });
 
 export default function PagoMercadoPago() {
-  const [monto, setMonto] = useState("0.50");
+  const [monto, setMonto] = useState("1.00");
   const [preferencia, setPreferencia] = useState<{ id: string; initPoint?: string } | null>(null);
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);

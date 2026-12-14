@@ -15,7 +15,7 @@ export default async function ComprobantePago({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ nuevo?: string }>;
+  searchParams: Promise<{ nuevo?: string; mp?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -27,7 +27,7 @@ export default async function ComprobantePago({
   const otraAgencia = c.agencia_pago !== c.agencia_prestamo;
   return (
     <>
-      {sp.nuevo && <div className="alerta ok no-imprimir" style={{ maxWidth: 430, margin: "0 auto 12px" }}>Pago registrado. Entregue este comprobante al cliente.</div>}
+      {sp.nuevo && <div className="alerta ok no-imprimir" style={{ maxWidth: 430, margin: "0 auto 12px" }}>{sp.mp === "aprobado" ? "Pago aprobado por Mercado Pago y registrado. " : "Pago registrado. "}Entregue este comprobante al cliente.</div>}
       <div className="acciones-doc" style={{ maxWidth: 430 }}>
         <BotonImprimir texto="Imprimir comprobante" />
         <Link href={`/prestamos/${c.prestamo_id}`} className="boton sec">Volver al préstamo</Link>
