@@ -10,39 +10,46 @@ import { ErrorNegocio, registrarPago, type Q } from "./repositorio";
  * 3. Si no, se pregunta a Mercado Pago por la cuenta dueña del token: los usuarios de prueba
  *    (cuyas credenciales empiezan con "APP_USR-") traen la etiqueta "test_user". Se cachea por proceso.
  */
-let cacheSandbox: { token: string; valor: Promise<boolean> } | null = null;
+type Deteccion = { sandbox: boolean; motivo: string };
+let cacheSandbox: { token: string; valor: Promise<Deteccion> } | null = null;
+const tokenMP = () => (process.env.MP_ACCESS_TOKEN ?? "").trim();
 export function modoSandboxExplicito(valor = process.env.MP_SANDBOX): boolean | null {
   const v = (valor ?? "").trim().toLowerCase();
   if (["true", "1", "si", "sí", "yes"].includes(v)) return true;
   if (["false", "0", "no"].includes(v)) return false;
   return null;
 }
-export async function esSandbox(): Promise<boolean> {
+export async function detectarSandbox(): Promise<Deteccion> {
   const explicito = modoSandboxExplicito();
-  if (explicito !== null) return explicito;
-  const token = process.env.MP_ACCESS_TOKEN ?? "";
-  if (token.startsWith("TEST-")) return true;
-  if (!token) return false;
+  if (explicito !== null) return { sandbox: explicito, motivo: `MP_SANDBOX=${explicito}` };
+  const token = tokenMP();
+  if (token.startsWith("TEST-")) return { sandbox: true, motivo: "token TEST-" };
+  if (!token) return { sandbox: false, motivo: "sin token" };
   if (cacheSandbox?.token !== token) {
     const valor = fetch("https://api.mercadopago.com/users/me", {
       headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(8000),
       cache: "no-store",
-    })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        const u = (await r.json()) as { tags?: unknown };
-        return Array.isArray(u.tags) && u.tags.includes("test_user");
-      });
+    }).then(async (r) => {
+      if (!r.ok) throw new Error(`users/me HTTP ${r.status}`);
+      const u = (await r.json()) as { tags?: unknown };
+      const test = Array.isArray(u.tags) && u.tags.includes("test_user");
+      return { sandbox: test, motivo: test ? "cuenta de prueba (test_user)" : "cuenta real" };
+    });
     // Si la consulta falla no se cachea: se reintenta en la siguiente preferencia.
     valor.catch(() => { if (cacheSandbox?.valor === valor) cacheSandbox = null; });
     cacheSandbox = { token, valor };
   }
-  return cacheSandbox.valor.catch(() => false);
+  return cacheSandbox.valor.catch((e) => {
+    const motivo = `no se pudo consultar la cuenta (${(e as Error)?.message ?? e})`;
+    console.error("Mercado Pago: detección de Sandbox", motivo);
+    return { sandbox: false, motivo };
+  });
 }
+export const esSandbox = async () => (await detectarSandbox()).sandbox;
 
 function cliente() {
-  const accessToken = process.env.MP_ACCESS_TOKEN;
+  const accessToken = tokenMP();
   if (!accessToken) throw new ErrorNegocio(["Mercado Pago no está configurado (falta MP_ACCESS_TOKEN)."]);
   return new MercadoPagoConfig({ accessToken, options: { timeout: 10000 } });
 }
@@ -75,8 +82,8 @@ export async function crearPreferencia(d: {
       ...(d.volver.startsWith("https://") ? { auto_return: "approved" } : {}),
     },
   });
-  const sandbox = await esSandbox();
-  return { id: p.id!, initPoint: (sandbox ? p.sandbox_init_point : p.init_point) ?? p.init_point, sandbox };
+  const { sandbox, motivo } = await detectarSandbox();
+  return { id: p.id!, initPoint: (sandbox ? p.sandbox_init_point : p.init_point) ?? p.init_point, sandbox, modo: motivo };
 }
 
 /**
