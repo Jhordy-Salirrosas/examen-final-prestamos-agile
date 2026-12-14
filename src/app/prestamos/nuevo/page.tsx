@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { arqueoDe } from "@/lib/caja";
+import { domicilioEstablecimiento, emisor } from "@/lib/boleta";
 import { sesionAsesor } from "@/lib/sesion";
 import FormNuevoPrestamo from "./FormNuevoPrestamo";
 
@@ -23,7 +24,14 @@ export default async function NuevoPrestamo() {
         pasaporte se <b>rechazan</b>. El nombre se toma exacto de <b>RENIEC en línea</b>{" "}
         (API Decolecta); si la API falla se usa el padrón local de respaldo y se indica en pantalla.
       </div>
-      <FormNuevoPrestamo hoy={s.hoy} agencia={s.usuario.agencia} efectivoCaja={arqueo.esperado} />
+      <FormNuevoPrestamo
+        hoy={s.hoy}
+        agencia={s.usuario.agencia}
+        efectivoCaja={arqueo.esperado}
+        asesor={s.usuario.nombre}
+        emisor={emisor()}
+        direccionAgencia={domicilioEstablecimiento(s.usuario.agencia)}
+      />
     </>
   );
 }

@@ -362,3 +362,39 @@ th.col-cliente { min-width: 220px; }
 /* Cobro por transferencia: datos de la cuenta de la empresa + banco de origen + N.° de operación */
 .transf-cobro { border: 1px solid #c8d7f5; background: #f4f8ff; border-radius: 10px; padding: 12px; margin: 10px 0; }
 .transf-cuenta .par { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #d6e0f3; font-size: 13px; }
+
+/* Contrato de préstamo (vista previa antes de registrar y contrato del préstamo registrado) */
+.contrato { font-size: 12.5px; line-height: 1.45; }
+.contrato .derecha { text-align: right; font-size: 12px; }
+.contrato .derecha b:first-child { font-size: 13px; color: var(--azul); }
+.contrato-borrador { border: 2px dashed #d97706; background: #fffbeb; color: #92400e; font-weight: 700; text-align: center; padding: 6px 10px; border-radius: 8px; margin-bottom: 10px; }
+.contrato-intro { text-align: justify; margin: 0 0 10px; }
+.hoja-resumen { border: 1.5px solid var(--azul); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; break-inside: avoid; }
+.hoja-resumen h3, .anexo-cronograma h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--azul); }
+.hr-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.hr-grid div { background: #f7f9fc; border: 1px solid var(--borde); border-radius: 6px; padding: 5px 7px; }
+.hr-grid span { display: block; font-size: 10.5px; color: var(--suave); text-transform: uppercase; letter-spacing: .03em; }
+.hr-grid b { font-size: 14px; }
+.hr-grid small { display: block; font-size: 10px; color: var(--suave); line-height: 1.25; }
+.clausula { margin-bottom: 6px; break-inside: avoid; }
+.clausula h4 { margin: 0 0 2px; font-size: 12.5px; }
+.clausula p { margin: 0 0 3px; text-align: justify; }
+.anexo-cronograma { margin-top: 10px; }
+.anexo-cronograma table { width: 100%; font-size: 11.5px; }
+.anexo-cronograma th, .anexo-cronograma td { padding: 3px 6px; }
+.contrato-cierre { margin: 12px 0 0; }
+.contrato-firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 18px; break-inside: avoid; }
+.firma-bloque { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.firma-bloque .huella { width: 74px; height: 88px; border: 1px dashed #888; border-radius: 6px; display: grid; place-items: end center; padding-bottom: 4px; font-size: 10px; color: #888; align-self: flex-end; }
+.firma-bloque .huella.sello { border-radius: 50%; width: 88px; height: 88px; place-items: center; }
+.firma-bloque .linea { border-top: 1px solid #333; padding-top: 4px; width: 100%; text-align: center; font-size: 11.5px; margin-top: 26px; }
+.modal-contrato { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 42, .55); overflow-y: auto; padding: 24px 12px; }
+.modal-contrato .acciones-doc { position: sticky; top: 0; z-index: 1; background: transparent; }
+@media (max-width: 760px) { .hr-grid { grid-template-columns: repeat(2, 1fr); } .contrato-firmas { grid-template-columns: 1fr; } }
+@media print {
+  body:has(> .modal-contrato) > *:not(.modal-contrato) { display: none !important; }
+  .modal-contrato { position: static; background: none; padding: 0; overflow: visible; }
+  .contrato { font-size: 10.5px; }
+  .hr-grid div, .logo-doc { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { margin: 12mm; }
+}

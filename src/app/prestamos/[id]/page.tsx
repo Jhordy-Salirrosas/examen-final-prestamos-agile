@@ -43,7 +43,7 @@ export default async function DetallePrestamo({
     <>
       {sp.nuevo && (
         <div className="alerta ok">
-          Préstamo registrado. Entregue al cliente su <Link href={`/prestamos/${p.id}/cronograma`}>cronograma de pagos</Link>.
+          Préstamo registrado. Imprima el <Link href={`/prestamos/${p.id}/contrato`}>contrato</Link> para la firma y entregue al cliente su <Link href={`/prestamos/${p.id}/cronograma`}>cronograma de pagos</Link>.
         </div>
       )}
       {interagencia && (
@@ -62,7 +62,8 @@ export default async function DetallePrestamo({
           </div>
         </div>
         <div className="fila">
-          <Link className="boton" href={`/prestamos/${p.id}/cronograma`}>Cronograma para el cliente</Link>
+          <Link className="boton" href={`/prestamos/${p.id}/contrato`} data-testid="ver-contrato">Contrato</Link>
+          <Link className="boton sec" href={`/prestamos/${p.id}/cronograma`}>Cronograma para el cliente</Link>
           <Link className="boton sec" href={volver}>Volver</Link>
         </div>
       </div>

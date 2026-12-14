@@ -1,11 +1,16 @@
 "use client";
 
 import { conRed, useEnvioUnico } from "../../componentes/envioUnico";
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { consultarDni, consultarEmpresaRuc20, crearPrestamo, type ConsultaDni, type ConsultaEmpresaRuc20 } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { formatoFecha } from "@/lib/fechas";
 import CampoFecha from "../../componentes/CampoFecha";
+import BotonImprimir from "../../componentes/BotonImprimir";
+import Contrato from "../../componentes/Contrato";
+import { armarContrato, type ContratoArmado } from "@/lib/contrato";
+import type { Emisor } from "@/lib/boleta";
 import {
   aCentimos,
   calcularTcea,
@@ -33,11 +38,19 @@ export default function FormNuevoPrestamo({
   hoy,
   agencia,
   efectivoCaja,
+  asesor,
+  emisor,
+  direccionAgencia,
 }: {
   hoy: string;
   agencia: string;
   efectivoCaja: number;
+  asesor: string;
+  emisor: Emisor;
+  direccionAgencia: string;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [contrato, setContrato] = useState<ContratoArmado | null>(null);
   const [estado, accion, enviando] = useActionState(conRed(crearPrestamo), { errores: [] });
   const envioUnico = useEnvioUnico(enviando, estado, accion);
   const [claveEnviada, setClaveEnviada] = useState<string | null>(null);
@@ -107,8 +120,42 @@ export default function FormNuevoPrestamo({
     if (!noCaduca && caducidad && caducidad < hoy) avisosDni.push(`El DNI está CADUCADO (venció el ${formatoFecha(caducidad)}).`);
   }
 
+  const puedeVerContrato = Boolean(plan && persona && consulta?.ok && fecha && (!esRuc20 || rucMostrar?.razonSocial));
+  const verContrato = () => {
+    if (!plan || !persona || !fecha) return;
+    const direccion = String(new FormData(formRef.current ?? undefined).get("direccion") ?? "").trim();
+    setContrato(armarContrato({
+      codigo: null,
+      fecha,
+      agencia,
+      direccionAgencia,
+      asesor,
+      emisor,
+      cliente: esRuc20
+        ? {
+            tipo: "empresa",
+            nombre: rucMostrar?.razonSocial ?? "",
+            dni: null,
+            ruc: rucMostrar?.numero ?? dni,
+            domicilio: direccion || rucMostrar?.direccion || null,
+            representante: { nombre: persona.nombreCompleto, dni: persona.dni, cargo: rucMostrar?.representanteCoincidente?.cargo ?? null },
+          }
+        : {
+            tipo: "natural",
+            nombre: persona.nombreCompleto,
+            dni: persona.dni,
+            ruc: esRuc10 ? dni : null,
+            domicilio: direccion || null,
+            representante: null,
+          },
+      capital: centimos,
+      plazo: nPlazo,
+      plan,
+    }));
+  };
+
   return (
-    <form onSubmit={(e) => { if (envioUnico(e)) setClaveEnviada(claveActual); }}>
+    <form ref={formRef} onSubmit={(e) => { if (envioUnico(e)) setClaveEnviada(claveActual); }}>
       <div className="grid2">
         <div className="panel">
           <h2>1. Identificación del cliente</h2>
@@ -395,6 +442,13 @@ export default function FormNuevoPrestamo({
               · TCEA <b>{(calcularTcea(aCentimos(monto), plan) * 100).toFixed(2)} %</b>
             </div>
           )}
+          <div className="fila" style={{ marginBottom: 8 }}>
+            <button type="button" className="sec" onClick={verContrato} disabled={!puedeVerContrato} data-testid="boton-ver-contrato"
+              title={puedeVerContrato ? "Muestra el contrato completo tal como quedaría" : "Primero identifique al cliente e ingrese monto y plazo"}>
+              Ver contrato
+            </button>
+            {!puedeVerContrato && <small className="muted">Identifique al cliente e ingrese monto y plazo para ver el contrato.</small>}
+          </div>
           {claveEnviada === claveActual && <Errores errores={estado.errores} />}
           <button type="submit" disabled={enviando || !docAceptado || !persona || !consulta?.ok || avisosDni.length > 0 || sinCupo || excedeCupo}>
             {enviando ? "Registrando…" : "Registrar préstamo y generar cronograma"}
@@ -421,6 +475,16 @@ export default function FormNuevoPrestamo({
             </table>
           </div>
         </div>
+      )}
+      {contrato && typeof document !== "undefined" && createPortal(
+        <div className="modal-contrato" role="dialog" aria-modal="true" aria-label="Vista previa del contrato">
+          <div className="acciones-doc">
+            <BotonImprimir />
+            <button type="button" className="sec" onClick={() => setContrato(null)}>Cerrar vista previa</button>
+          </div>
+          <Contrato c={contrato} />
+        </div>,
+        document.body,
       )}
     </form>
   );

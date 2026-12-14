@@ -137,11 +137,14 @@ export function generarCronograma(capital: Centimos, plazo: number, fecha: Fecha
 }
 
 /**
- * Tasa de Costo Efectivo Anual (TCEA) calculada por TIR periódica sobre el cronograma real (cuotas cada 30 días,
- * año comercial de 360 días). Sin comisiones, seguros ni gastos adicionales coincide con la TEA (30 %) salvo redondeos.
+ * Tasa de Costo Efectivo Anual (TCEA). Sin comisiones, seguros ni gastos el único costo es el interés compensatorio,
+ * así que la TCEA ES la TEA (30 %): no se calcula por TIR porque el redondeo de las cuotas a céntimos la desviaría
+ * (p. ej. 29.98 % o 26.82 % en montos pequeños). Con gastos por cuota se calcula por TIR periódica sobre el
+ * cronograma real (cuotas cada 30 días, año comercial de 360 días).
  */
 export function calcularTcea(capital: Centimos, plan: Pick<CuotaPlan, "cuota">[], gastosPorCuota = 0): number {
   if (capital <= 0 || plan.length === 0) return 0;
+  if (gastosPorCuota === 0) return TEA;
   const flujos = plan.map((c) => c.cuota + gastosPorCuota);
   const npv = (r: number) => flujos.reduce((acc, cf, idx) => acc + cf / Math.pow(1 + r, idx + 1), -capital);
   let lo = 0;
