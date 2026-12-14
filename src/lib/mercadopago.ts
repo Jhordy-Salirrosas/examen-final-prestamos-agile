@@ -9,8 +9,20 @@ import { ErrorNegocio, registrarPago, type Q } from "./repositorio";
  * - Cuenta real → producción (init_point), aunque MP_SANDBOX diga otra cosa.
  * MP_SANDBOX solo se usa si no se pudo consultar la cuenta. Se cachea por proceso y token.
  */
-export type Cuenta = { id: number; prueba: boolean };
-type Deteccion = { sandbox: boolean; motivo: string; cuentaId?: number };
+export type Cuenta = { id: number; prueba: boolean; alertas: string[] };
+
+/** Pendientes de la cuenta cobradora que hacen que Mercado Pago rechace cobros (sin datos personales). */
+export function alertasDeCuenta(u: { status?: { billing?: { allow?: boolean; codes?: string[] }; sell?: { allow?: boolean; codes?: string[] }; confirmed_email?: boolean; required_action?: string } }): string[] {
+  const a: string[] = [];
+  const st = u.status ?? {};
+  const pendientes = [...(st.billing?.codes ?? []), ...(st.sell?.codes ?? [])];
+  if (st.billing?.allow === false || st.sell?.allow === false)
+    a.push(`La cuenta que cobra no está habilitada para recibir pagos${pendientes.length ? ` (pendiente: ${pendientes.map((c) => c === "address_pending" ? "domicilio" : c).join(", ")})` : ""}. Complétalo en Mercado Pago › Tu perfil.`);
+  if (st.confirmed_email === false) a.push("La cuenta que cobra no confirmó su e-mail en Mercado Pago.");
+  if (st.required_action) a.push(`Mercado Pago pide una acción en la cuenta que cobra: ${st.required_action}.`);
+  return a;
+}
+type Deteccion = { sandbox: boolean; motivo: string; cuentaId?: number; alertas?: string[] };
 let cacheCuenta: { token: string; valor: Promise<Cuenta> } | null = null;
 const tokenMP = () => (process.env.MP_ACCESS_TOKEN ?? "").trim();
 const publicKeyMP = () => (process.env.NEXT_PUBLIC_MP_PUBLIC_KEY ?? "").trim();
@@ -32,8 +44,8 @@ export function cuentaMP(): Promise<Cuenta> {
       cache: "no-store",
     }).then(async (r) => {
       if (!r.ok) throw new Error(`users/me HTTP ${r.status}`);
-      const u = (await r.json()) as { id?: number; tags?: unknown };
-      return { id: Number(u.id), prueba: Array.isArray(u.tags) && u.tags.includes("test_user") };
+      const u = (await r.json()) as { id?: number; tags?: unknown } & Parameters<typeof alertasDeCuenta>[0];
+      return { id: Number(u.id), prueba: Array.isArray(u.tags) && u.tags.includes("test_user"), alertas: alertasDeCuenta(u) };
     });
     // Si la consulta falla no se cachea: se reintenta en la siguiente preferencia.
     valor.catch(() => { if (cacheCuenta?.valor === valor) cacheCuenta = null; });
@@ -46,7 +58,7 @@ export function cuentaMP(): Promise<Cuenta> {
 export function decidirModo(token: string, cuenta: Cuenta | null, explicito: boolean | null): Deteccion {
   if (token.startsWith("TEST-")) return { sandbox: true, motivo: "token TEST- (credenciales de prueba)" };
   if (cuenta?.prueba) return { sandbox: true, motivo: "cuenta de prueba (test_user)", cuentaId: cuenta.id };
-  if (cuenta) return { sandbox: false, motivo: explicito ? "cuenta real (se ignora MP_SANDBOX=true)" : "cuenta real", cuentaId: cuenta.id };
+  if (cuenta) return { sandbox: false, motivo: explicito ? "cuenta real (se ignora MP_SANDBOX=true)" : "cuenta real", cuentaId: cuenta.id, alertas: cuenta.alertas };
   if (explicito !== null) return { sandbox: explicito, motivo: `sin consulta de cuenta: MP_SANDBOX=${explicito}` };
   return { sandbox: false, motivo: "sin consulta de cuenta: producción" };
 }
@@ -123,11 +135,11 @@ export async function crearPreferencia(d: {
       ...(https ? { notification_url: `${new URL(d.volver).origin}/api/mercadopago/webhook?source_news=webhooks` } : {}),
     },
   });
-  const [{ sandbox, motivo }, pkOk] = await Promise.all([detectarSandbox(), publicKeyCoincide(p.id!)]);
+  const [{ sandbox, motivo, alertas }, pkOk] = await Promise.all([detectarSandbox(), publicKeyCoincide(p.id!)]);
   if (pkOk === false)
     throw new ErrorNegocio(["Configuración de Mercado Pago inválida: la Public Key (NEXT_PUBLIC_MP_PUBLIC_KEY) no es de la misma cuenta/aplicación que el Access Token (MP_ACCESS_TOKEN). Copie ambas de la misma aplicación y haga Redeploy."]);
   const initPoint = sandbox ? p.sandbox_init_point ?? p.init_point : p.init_point;
-  return { id: p.id!, initPoint, sandbox, modo: motivo, publicKeyCoincide: pkOk };
+  return { id: p.id!, initPoint, sandbox, modo: motivo, publicKeyCoincide: pkOk, alertasCuenta: alertas ?? [] };
 }
 
 /**

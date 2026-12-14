@@ -287,6 +287,14 @@ describe("Mercado Pago: referencia del pago", () => {
     }
   });
 
+  it("alertas de la cuenta cobradora: domicilio pendiente y e-mail sin confirmar", async () => {
+    const { alertasDeCuenta } = await import("@/lib/mercadopago");
+    const a = alertasDeCuenta({ status: { billing: { allow: false, codes: ["address_pending"] }, sell: { allow: true, codes: [] }, confirmed_email: false, required_action: "" } });
+    expect(a).toHaveLength(2);
+    expect(a[0]).toContain("pendiente: domicilio");
+    expect(alertasDeCuenta({ status: { billing: { allow: true, codes: [] }, sell: { allow: true, codes: [] }, confirmed_email: true } })).toEqual([]);
+  });
+
   it("MP_SANDBOX se interpreta como true/false o vacío", async () => {
     const { modoSandboxExplicito } = await import("@/lib/mercadopago");
     expect(modoSandboxExplicito("true")).toBe(true);
