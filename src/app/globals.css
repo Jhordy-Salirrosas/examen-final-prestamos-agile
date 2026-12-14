@@ -95,12 +95,6 @@ input.invalido { border-color: var(--rojo) !important; background: var(--rojo-f)
 .marca-login small { color: var(--suave); }
 .form-login { display: grid; gap: 12px; margin: 18px 0; }
 .form-login .campo input { width: 100%; }
-.demo-cuentas { border: 1px dashed var(--borde-2); border-radius: 10px; padding: 12px 14px; background: #f8fafd; }
-.demo-cuentas h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); margin: 0; }
-.demo-cuentas summary { cursor: pointer; }
-.demo-cuentas[open] summary { margin-bottom: 8px; }
-.demo-cuentas table { width: 100%; }
-.demo-cuentas td, .demo-cuentas th { padding: 5px 6px; }
 code { font-family: ui-monospace, Consolas, monospace; background: #eef2f8; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
 
 /* ---------- Menú: módulos bloqueados con la caja cerrada ---------- */
