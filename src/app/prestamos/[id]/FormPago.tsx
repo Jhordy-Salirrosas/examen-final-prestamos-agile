@@ -6,7 +6,7 @@ import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { conRed, useEnvioUnico } from "../../componentes/envioUnico";
 import { formatoFecha } from "@/lib/fechas";
-import { aCentimos, decimalesDe, efectivoRedondeado, evaluarPrestamo, redondeoEfectivo, soles, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
+import { aCentimos, decimalesDe, efectivoRedondeado, evaluarPrestamo, redondeoEfectivo, soles, validarNroOperacion, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
 
 export default function FormPago(props: {
   prestamoId: number;
@@ -25,6 +25,7 @@ export default function FormPago(props: {
   // Atajo elegido: al cambiar el medio se recalcula su monto (efectivo redondea a S/ 0.10; Mercado Pago va exacto).
   const [atajoElegido, setAtajoElegido] = useState<string | null>(null);
   const [montoEnviado, setMontoEnviado] = useState<string | null>(null);
+  const [nroOp, setNroOp] = useState("");
   const ev = useMemo(() => evaluarPrestamo(plan, pagos, hoy), [plan, pagos, hoy]);
   const montoVacio = monto.trim() === "";
   const centimos = montoVacio ? 0 : aCentimos(monto);
@@ -54,13 +55,16 @@ export default function FormPago(props: {
   atajos.push(["Cancelar todo", ev.totalCancelar]);
 
   const esEfectivo = medio === "efectivo";
+  const esYape = medio === "yape";
+  const registroDirecto = esEfectivo || esYape;
+  const errOp = esYape && nroOp.trim() ? validarNroOperacion("yape", nroOp) : [];
   // En efectivo los atajos se redondean hacia abajo a S/ 0.10: los céntimos sueltos se condonan al registrar.
   const valorAtajo = (v: number) => (esEfectivo ? efectivoRedondeado(v) : v);
   const maxDeuda = (ev.totalCancelar / 100).toFixed(2);
   const maxEfectivo = (efectivoRedondeado(ev.totalCancelar) / 100).toFixed(1);
 
   return (
-    <form onSubmit={(e) => { if (!esEfectivo) { e.preventDefault(); return; } if (envioUnico(e)) setMontoEnviado(monto); }}>
+    <form onSubmit={(e) => { if (!registroDirecto) { e.preventDefault(); return; } if (envioUnico(e)) setMontoEnviado(monto); }}>
       <input type="hidden" name="prestamo" value={prestamoId} />
       <p className="muted" style={{ marginTop: 0 }}>
         El pago se aplica a la cuota vencida más antigua y luego a las siguientes; el excedente adelanta cuotas
@@ -109,13 +113,15 @@ export default function FormPago(props: {
             Máx. {soles(esEfectivo ? efectivoRedondeado(ev.totalCancelar) : ev.totalCancelar)} ·{" "}
             {esEfectivo
               ? "Efectivo: 1 decimal (múltiplos de S/ 0.10); céntimos sueltos de la cuota se redondean a favor del cliente."
-              : "Mercado Pago: 2 decimales (S/ 0.01); el cliente paga en el checkout seguro de Mercado Pago."}
+              : esYape
+                ? "Yape: 2 decimales (S/ 0.01); el cliente yapea este monto exacto al QR de la empresa."
+                : "Mercado Pago: 2 decimales (S/ 0.01); el cliente paga en el checkout seguro de Mercado Pago."}
           </small>
         </div>
         <div className="campo">
           <span id="medio-etq">Medio de pago</span>
           <div className="medios" role="radiogroup" aria-labelledby="medio-etq">
-            {([["efectivo", "Efectivo"], ["mercadopago", "Mercado Pago"]] as const).map(([v, t]) => (
+            {([["efectivo", "Efectivo"], ["yape", "Yape"], ["mercadopago", "Mercado Pago"]] as const).map(([v, t]) => (
               <label key={v}>
                 <input
                   type="radio"
@@ -145,7 +151,7 @@ export default function FormPago(props: {
       <Errores errores={errores} />
       {residuo && (
         <div className="alerta warn" data-testid="aviso-residuo">
-          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En Mercado Pago no hay
+          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En {esYape ? "Yape" : "Mercado Pago"} no hay
           redondeo: cobre el monto exacto para no emitir otro comprobante por céntimos.{" "}
           <button type="button" className="sec chico" onClick={() => setMonto(((centimos + residuo.pendiente) / 100).toFixed(2))}>
             Cobrar {soles(centimos + residuo.pendiente)}
@@ -166,9 +172,38 @@ export default function FormPago(props: {
       )}
       {montoEnviado === monto && <Errores errores={estado.errores} />}
       {montoVacio && <p className="muted" data-testid="monto-vacio" style={{ margin: "6px 0" }}>Ingrese el monto a pagar (o use un atajo).</p>}
-      {esEfectivo ? (
-        <button type="submit" disabled={enviando || montoVacio || errores.length > 0}>
-          {enviando ? "Registrando…" : "Registrar pago y emitir comprobante"}
+      {esYape && !montoVacio && errores.length === 0 && (
+        <div className="yape-cobro" data-testid="yape-qr">
+          <img src="/yape-qr.webp" alt="QR de Yape de la empresa" width={210} height={270} />
+          <div>
+            <p className="yape-monto">Yapee <b data-testid="yape-monto">{soles(centimos)}</b></p>
+            <p className="muted" style={{ marginTop: 0 }}>
+              Préstamo P-{String(prestamoId).padStart(5, "0")}. El cliente escanea el QR con Yape y escribe <b>exactamente</b> este monto.
+              Cuando el yapeo llegue al celular de la empresa, copie el N.° de operación de la constancia.
+            </p>
+            <div className="campo">
+              <label htmlFor="nro-op-yape">N.° de operación del yapeo</label>
+              <input
+                id="nro-op-yape"
+                name="nro_operacion"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="Ej.: 12345678"
+                maxLength={12}
+                required
+                value={nroOp}
+                onChange={(e) => setNroOp(e.target.value.replace(/\D/g, ""))}
+                data-testid="yape-nro-operacion"
+              />
+              <small>Verifique en la app de Yape que el monto recibido sea {soles(centimos)} antes de confirmar.</small>
+            </div>
+            <Errores errores={errOp} />
+          </div>
+        </div>
+      )}
+      {registroDirecto ? (
+        <button type="submit" disabled={enviando || montoVacio || errores.length > 0 || (esYape && (!nroOp.trim() || errOp.length > 0))}>
+          {enviando ? "Registrando…" : esYape ? "Confirmar yapeo y emitir comprobante" : "Registrar pago y emitir comprobante"}
         </button>
       ) : (
         <BotonMercadoPago prestamoId={prestamoId} monto={monto} habilitado={!montoVacio && errores.length === 0} />

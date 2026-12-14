@@ -24,9 +24,20 @@ export type EstadoPrestamo = "vigente" | "moroso" | "extrajudicial" | "pagado";
 export type Color = "rojo" | "amarillo" | "verde" | "negro" | "morado" | "ninguno";
 export type MedioPago = "efectivo" | "yape" | "transferencia" | "mercadopago";
 export const MEDIOS_PAGO: MedioPago[] = ["efectivo", "yape", "transferencia", "mercadopago"];
-/** Medios que se registran directo en "Registrar pago". Mercado Pago se registra al volver aprobado del checkout;
- *  Yape y transferencia ya no se ofrecen, pero se siguen leyendo en pagos antiguos. */
-export const MEDIOS_REGISTRO_DIRECTO: MedioPago[] = ["efectivo"];
+/** Medios que se registran directo en "Registrar pago". Yape: el cliente paga al QR de la empresa y el asesor registra
+ *  el N.° de operación del yapeo. Mercado Pago se registra al volver aprobado del checkout; transferencia ya no se ofrece
+ *  (se sigue leyendo en pagos antiguos). */
+export const MEDIOS_REGISTRO_DIRECTO: MedioPago[] = ["efectivo", "yape"];
+
+/** N.° de operación de un yapeo: solo dígitos (Yape lo muestra en la constancia), de 6 a 12. */
+export function validarNroOperacion(medio: MedioPago, nro: string): string[] {
+  if (medio === "efectivo") return [];
+  const t = String(nro ?? "").trim();
+  if (!t) return [`Ingrese el N.° de operación (${ETIQUETA_MEDIO[medio]}).`];
+  if (medio === "yape" && !/^\d{6,12}$/.test(t))
+    return ["El N.° de operación de Yape tiene solo números (de 6 a 12 dígitos): cópielo de la constancia del yapeo."];
+  return [];
+}
 /** Monto mínimo por cobro con Mercado Pago, en céntimos (S/ 1.00 por defecto; configurable con NEXT_PUBLIC_MP_MONTO_MINIMO en soles). */
 export const MP_MONTO_MINIMO: Centimos = Math.round(Number(process.env.NEXT_PUBLIC_MP_MONTO_MINIMO || 1) * 100) || 100;
 export const ETIQUETA_MEDIO: Record<string, string> = {

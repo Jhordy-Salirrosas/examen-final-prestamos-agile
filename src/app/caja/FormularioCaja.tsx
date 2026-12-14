@@ -95,7 +95,7 @@ export function FormCierre({ cajaId, esperado, denominaciones, simulada = false,
         const ok = window.confirm(
           `¿Cerrar la caja y registrar el arqueo?\n\nEsperado (sistema): ${soles(esperado)}\nDeclarado (contado): ${soles(declarado)}\n` +
             `Diferencia: ${diferencia > 0 ? "+" : ""}${soles(diferencia)} (${diferencia === 0 ? "cuadra" : diferencia > 0 ? "sobrante" : "faltante"})\n` +
-            `Cobros digitales (Mercado Pago y, en pagos antiguos, Yape/transferencia; no entran al efectivo): ${soles(digitales)} — concílielos con Mercado Pago.\n\n` +
+            `Cobros digitales (Yape, Mercado Pago y, en pagos antiguos, transferencia; no entran al efectivo): ${soles(digitales)} — concílielos con Yape y Mercado Pago.\n\n` +
             "Esta acción no se puede deshacer: los módulos quedarán bloqueados hasta la siguiente apertura.",
         );
         if (!ok) e.preventDefault();

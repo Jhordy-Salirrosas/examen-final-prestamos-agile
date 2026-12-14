@@ -305,3 +305,15 @@ describe("Mercado Pago: referencia del pago", () => {
     expect(modoSandboxExplicito(undefined)).toBeNull();
   });
 });
+
+describe("Yape con QR: N.° de operación", () => {
+  it("efectivo no lo pide; Yape lo exige solo con dígitos (6 a 12)", async () => {
+    const { validarNroOperacion, MEDIOS_REGISTRO_DIRECTO } = await import("@/lib/negocio");
+    expect(MEDIOS_REGISTRO_DIRECTO).toEqual(["efectivo", "yape"]);
+    expect(validarNroOperacion("efectivo", "")).toEqual([]);
+    expect(validarNroOperacion("yape", "")[0]).toMatch(/Ingrese el N.° de operación \(Yape\)/);
+    expect(validarNroOperacion("yape", "12AB56")[0]).toMatch(/solo números/);
+    expect(validarNroOperacion("yape", "12345")[0]).toMatch(/de 6 a 12/);
+    expect(validarNroOperacion("yape", "12345678")).toEqual([]);
+  });
+});
