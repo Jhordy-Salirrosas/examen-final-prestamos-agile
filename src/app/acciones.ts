@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { esFechaValida, leerFecha, sumarDias } from "@/lib/fechas";
+import { esFechaValida, leerFecha, leerFechaNacimiento, sumarDias } from "@/lib/fechas";
 import {
   aCentimos,
   coincideRepresentante,
@@ -459,7 +459,7 @@ export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Pr
   const persona = { ...id_.persona };
   if (id_.fuente === "reniec") {
     // La API devuelve solo los nombres: la fecha de nacimiento y la caducidad se toman del DNI físico.
-    persona.fecha_nacimiento = leerFecha(formData.get("fecha_nacimiento"));
+    persona.fecha_nacimiento = leerFechaNacimiento(formData.get("fecha_nacimiento"));
     persona.fecha_caducidad = formData.get("no_caduca") === "on" ? null : leerFecha(formData.get("fecha_caducidad"));
     const err: string[] = [];
     if (!persona.fecha_nacimiento) err.push("Ingrese la fecha de nacimiento del DNI (dd/mm/aaaa).");

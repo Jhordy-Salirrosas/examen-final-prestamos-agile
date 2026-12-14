@@ -76,10 +76,24 @@ export function nombreMes(f: Fecha): string {
   return `${MESES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
-/** Lee una fecha escrita como dd/mm/aaaa (o ISO aaaa-mm-dd) y la devuelve en ISO; null si es inválida. */
+/** Lee una fecha operativa (2000–2100) escrita como dd/mm/aaaa (o ISO aaaa-mm-dd); null si es inválida. */
 export function leerFecha(v: unknown): Fecha | null {
   const t = String(v ?? "").trim();
   const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
   const iso = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : t;
   return esFechaValida(iso) ? iso : null;
+}
+
+/** Valida fechas de nacimiento (años 1900–2100). */
+export function esFechaNacimientoValida(f: unknown): f is Fecha {
+  if (typeof f !== "string" || !/^(19\d{2}|20\d{2}|2100)-\d{2}-\d{2}$/.test(f)) return false;
+  return deDate(aDate(f)) === f;
+}
+
+/** Lee una fecha de nacimiento escrita como dd/mm/aaaa (o ISO aaaa-mm-dd) entre 1900 y 2100. */
+export function leerFechaNacimiento(v: unknown): Fecha | null {
+  const t = String(v ?? "").trim();
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
+  const iso = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : t;
+  return esFechaNacimientoValida(iso) ? iso : null;
 }

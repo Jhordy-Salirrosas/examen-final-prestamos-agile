@@ -232,3 +232,14 @@ describe("RUC 20: búsqueda por RUC, razón social y nombre/DNI del representant
     expect(coincideBusquedaPrestamo(prestamoEmpresa, "Quispe")).toBe(false);
   });
 });
+
+describe("Validación de fechas de nacimiento (1900–2100) vs fechas operativas (2000–2100)", () => {
+  it("acepta fechas de nacimiento anteriores al 2000 (ej. representante mayor de 60 años) y mantiene el rango 2000–2100 en leerFecha", async () => {
+    const { leerFecha, leerFechaNacimiento } = await import("@/lib/fechas");
+    expect(leerFechaNacimiento("01/01/1960")).toBe("1960-01-01");
+    expect(leerFechaNacimiento("1955-08-20")).toBe("1955-08-20");
+    expect(leerFechaNacimiento("31/12/1899")).toBeNull();
+    expect(leerFecha("01/01/1960")).toBeNull();
+    expect(leerFecha("31/12/2030")).toBe("2030-12-31");
+  });
+});

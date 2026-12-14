@@ -300,7 +300,7 @@ export default function FormNuevoPrestamo({
                 <div className="fila" style={{ marginTop: 6 }}>
                   <div className="campo">
                     <label htmlFor="fecha_nacimiento">Fecha de nacimiento (del DNI físico)</label>
-                    <CampoFecha id="fecha_nacimiento" name="fecha_nacimiento" required onCambio={setNacimiento} />
+                    <CampoFecha id="fecha_nacimiento" name="fecha_nacimiento" nacimiento required onCambio={setNacimiento} />
                     <small>Se presta desde los {EDAD_MIN} años (sin edad máxima)</small>
                   </div>
                   <div className="campo">
