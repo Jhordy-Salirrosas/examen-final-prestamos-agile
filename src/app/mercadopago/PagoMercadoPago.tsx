@@ -9,7 +9,7 @@ if (typeof window !== "undefined" && PUBLIC_KEY) initMercadoPago(PUBLIC_KEY, { l
 
 export default function PagoMercadoPago() {
   const [monto, setMonto] = useState("1.00");
-  const [preferencia, setPreferencia] = useState<{ id: string; initPoint?: string } | null>(null);
+  const [preferencia, setPreferencia] = useState<{ id: string; initPoint?: string; sandbox?: boolean } | null>(null);
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
 
@@ -48,7 +48,14 @@ export default function PagoMercadoPago() {
       {preferencia && (
         <div data-testid="mp-preferencia" style={{ marginTop: 12 }}>
           <p className="mini">Preferencia creada: <code>{preferencia.id}</code></p>
-          <Wallet initialization={{ preferenceId: preferencia.id, redirectMode: "self" }} />
+          {preferencia.sandbox ? (
+            <>
+              <p className="mini" data-testid="mp-sandbox"><b>Modo prueba (Sandbox):</b> no se cobra dinero real.</p>
+              <a className="boton" href={preferencia.initPoint} data-testid="mp-init-point">Pagar con Mercado Pago (prueba)</a>
+            </>
+          ) : (
+            <Wallet initialization={{ preferenceId: preferencia.id, redirectMode: "self" }} />
+          )}
         </div>
       )}
     </div>

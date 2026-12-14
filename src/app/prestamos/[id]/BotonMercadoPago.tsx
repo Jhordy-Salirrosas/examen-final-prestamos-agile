@@ -48,13 +48,18 @@ export default function BotonMercadoPago({ prestamoId, monto, habilitado }: { pr
             Pago de S/ {Number(preferencia.monto).toFixed(2)} listo. Pulse el botón para que el cliente pague en Mercado Pago; al volver aprobado se
             registra solo y se abre el comprobante.
           </p>
-          {preferencia.sandbox && (
-            <p className="mini" data-testid="mp-sandbox" style={{ margin: "4px 0" }}>
-              <b>Modo prueba (Sandbox):</b> no se cobra dinero real; pague con una tarjeta de prueba de Mercado Pago.
-            </p>
+          {preferencia.sandbox ? (
+            // El botón Wallet abre el checkout de producción: en Sandbox se va directo al sandbox_init_point.
+            <>
+              <p className="mini" data-testid="mp-sandbox" style={{ margin: "4px 0" }}>
+                <b>Modo prueba (Sandbox):</b> no se cobra dinero real; pague con una tarjeta de prueba y un usuario comprador de prueba.
+              </p>
+              <a className="boton" href={preferencia.initPoint} data-testid="mp-init-point">Pagar con Mercado Pago (prueba)</a>
+            </>
+          ) : (
+            <Wallet initialization={{ preferenceId: preferencia.id, redirectMode: "self" }} />
           )}
-          <Wallet initialization={{ preferenceId: preferencia.id, redirectMode: "self" }} />
-          {preferencia.initPoint && (
+          {!preferencia.sandbox && preferencia.initPoint && (
             <p className="mini" style={{ textAlign: "center", margin: "4px 0" }}>
               ¿No aparece el botón? <a href={preferencia.initPoint} data-testid="mp-init-point">Abrir el checkout de Mercado Pago</a>
             </p>

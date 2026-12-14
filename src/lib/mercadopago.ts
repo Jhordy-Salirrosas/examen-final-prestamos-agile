@@ -3,8 +3,43 @@ import { MercadoPagoConfig, Payment, Preference } from "mercadopago";
 import type { Fecha } from "./fechas";
 import { ErrorNegocio, registrarPago, type Q } from "./repositorio";
 
-/** Credenciales de prueba (Sandbox): el Access Token empieza con "TEST-". */
-export const esSandbox = () => (process.env.MP_ACCESS_TOKEN ?? "").startsWith("TEST-");
+/**
+ * ¿Credenciales de prueba (Sandbox)? En orden:
+ * 1. MP_SANDBOX explícito ("true"/"1" o "false"/"0") manda.
+ * 2. Access Token "TEST-" (credenciales de prueba antiguas).
+ * 3. Si no, se pregunta a Mercado Pago por la cuenta dueña del token: los usuarios de prueba
+ *    (cuyas credenciales empiezan con "APP_USR-") traen la etiqueta "test_user". Se cachea por proceso.
+ */
+let cacheSandbox: { token: string; valor: Promise<boolean> } | null = null;
+export function modoSandboxExplicito(valor = process.env.MP_SANDBOX): boolean | null {
+  const v = (valor ?? "").trim().toLowerCase();
+  if (["true", "1", "si", "sí", "yes"].includes(v)) return true;
+  if (["false", "0", "no"].includes(v)) return false;
+  return null;
+}
+export async function esSandbox(): Promise<boolean> {
+  const explicito = modoSandboxExplicito();
+  if (explicito !== null) return explicito;
+  const token = process.env.MP_ACCESS_TOKEN ?? "";
+  if (token.startsWith("TEST-")) return true;
+  if (!token) return false;
+  if (cacheSandbox?.token !== token) {
+    const valor = fetch("https://api.mercadopago.com/users/me", {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+      cache: "no-store",
+    })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const u = (await r.json()) as { tags?: unknown };
+        return Array.isArray(u.tags) && u.tags.includes("test_user");
+      });
+    // Si la consulta falla no se cachea: se reintenta en la siguiente preferencia.
+    valor.catch(() => { if (cacheSandbox?.valor === valor) cacheSandbox = null; });
+    cacheSandbox = { token, valor };
+  }
+  return cacheSandbox.valor.catch(() => false);
+}
 
 function cliente() {
   const accessToken = process.env.MP_ACCESS_TOKEN;
@@ -40,7 +75,7 @@ export async function crearPreferencia(d: {
       ...(d.volver.startsWith("https://") ? { auto_return: "approved" } : {}),
     },
   });
-  const sandbox = esSandbox();
+  const sandbox = await esSandbox();
   return { id: p.id!, initPoint: (sandbox ? p.sandbox_init_point : p.init_point) ?? p.init_point, sandbox };
 }
 

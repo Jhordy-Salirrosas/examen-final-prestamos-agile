@@ -256,4 +256,14 @@ describe("Mercado Pago: referencia del pago", () => {
     expect(deReferencia("LIBRE-123")).toBeNull();
     expect(deReferencia("PCN-P12-A2-U5-M17250; drop")).toBeNull();
   });
+
+  it("MP_SANDBOX explícito manda; vacío deja la detección automática", async () => {
+    const { modoSandboxExplicito } = await import("@/lib/mercadopago");
+    expect(modoSandboxExplicito("true")).toBe(true);
+    expect(modoSandboxExplicito(" 1 ")).toBe(true);
+    expect(modoSandboxExplicito("false")).toBe(false);
+    expect(modoSandboxExplicito("0")).toBe(false);
+    expect(modoSandboxExplicito("")).toBeNull();
+    expect(modoSandboxExplicito(undefined)).toBeNull();
+  });
 });
