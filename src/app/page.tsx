@@ -174,7 +174,9 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
         <TablaPrestamos lista={lista} hoy={s.hoy} />
         <p className="muted" style={{ marginBottom: 0, fontSize: 13 }}>
           Mostrando {lista.length} préstamo(s).
-          {!buscando && ocultos > 0 && ` Hay ${ocultos} préstamo(s) más de esta agencia (pagados, extrajudiciales o de otros meses): use la búsqueda para verlos.`}
+          {!buscando && ocultos > 0 && (
+            <> Hay {ocultos} préstamo(s) más de esta agencia (pagados, extrajudiciales o de otros meses): <Link href="/?estado=todos">ver todos los estados</Link>.</>
+          )}
         </p>
       </div>
     </>

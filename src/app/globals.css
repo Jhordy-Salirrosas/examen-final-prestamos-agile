@@ -333,3 +333,4 @@ th.col-cliente { min-width: 220px; }
 .usuario .salir { width: 100%; }
 .firmas-acta { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 48px; text-align: center; }
 .firmas-acta > div { border-top: 1px solid #333; padding-top: 6px; }
+.error-fecha { display: block; color: var(--rojo); font-size: 11.5px; font-weight: 600; margin-top: 3px; max-width: 220px; line-height: 1.3; }

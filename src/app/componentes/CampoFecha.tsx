@@ -20,6 +20,7 @@ export default function CampoFecha({
   const [texto, setTexto] = useState(aDMY(valor));
   const invalido = texto.length === 10 && !leerFecha(texto);
   return (
+    <>
     <input
       id={id}
       name={name}
@@ -43,5 +44,9 @@ export default function CampoFecha({
         onCambio?.(leerFecha(v));
       }}
     />
+    {invalido && (
+      <small className="error-fecha" role="alert">Fecha no válida: use dd/mm/aaaa con un año entre 2000 y 2100.</small>
+    )}
+    </>
   );
 }

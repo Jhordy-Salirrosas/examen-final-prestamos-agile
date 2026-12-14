@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { formatoFecha, sumarDias } from "@/lib/fechas";
 import { arqueoCaja, soles } from "@/lib/negocio";
-import { listarCajas, movimientosCaja, precintoHermes, separarCierres } from "@/lib/caja";
+import { listarCajas, movimientosCaja, OBS_CIERRE_AUTO, precintoHermes, separarCierres } from "@/lib/caja";
 import { listarAgencias } from "@/lib/repositorio";
 import { agenciaFiltrada, sesionGerente } from "@/lib/sesion";
 import FiltroAgencia from "../componentes/FiltroAgencia";
@@ -99,7 +99,9 @@ export default async function Cierres({ searchParams }: { searchParams: Promise<
                       {`${dif > 0 ? "+" : ""}${soles(dif)}`}
                     </td>
                     <td>
-                      {dif === 0
+                      {c.observacion === OBS_CIERRE_AUTO
+                        ? <span className="etiqueta e-amarillo" title="Cerrada al cambiar la fecha simulada: cuadrada con el sistema, sin conteo físico">Automático (sin arqueo)</span>
+                        : dif === 0
                         ? <span className="etiqueta e-verde">Cuadró</span>
                         : dif < 0
                           ? <span className="etiqueta e-rojo">Faltante</span>

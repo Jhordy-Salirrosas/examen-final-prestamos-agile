@@ -43,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 )}
               </div>
               <div className="controles-sesion">
-                <SelectorFecha hoy={s.hoy} />
+                <SelectorFecha hoy={s.hoy} hoyReal={s.hoyReal} cajaAbierta={!esGerente && s.cajaAbierta} />
               </div>
             </header>
             <div className={`aviso-fecha ${s.simulada ? "" : "real"}`}>
