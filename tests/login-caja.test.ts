@@ -259,7 +259,7 @@ describe("Mercado Pago: referencia del pago", () => {
 
   it("la cuenta decide el modo: una cuenta real nunca usa Sandbox", async () => {
     const { decidirModo } = await import("@/lib/mercadopago");
-    const real = { id: 1, prueba: false }, prueba = { id: 2, prueba: true };
+    const real = { id: 1, prueba: false, alertas: [] }, prueba = { id: 2, prueba: true, alertas: [] };
     expect(decidirModo("APP_USR-x", real, null).sandbox).toBe(false);
     expect(decidirModo("APP_USR-x", real, true)).toMatchObject({ sandbox: false, motivo: "cuenta real (se ignora MP_SANDBOX=true)" });
     expect(decidirModo("APP_USR-x", prueba, null).sandbox).toBe(true);
