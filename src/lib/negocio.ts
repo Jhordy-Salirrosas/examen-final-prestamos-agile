@@ -396,7 +396,8 @@ export function validarPago(ev: Evaluacion, monto: Centimos, medio?: MedioPago):
   if (ev.estado === "pagado") errores.push("El préstamo ya está cancelado.");
   if (ev.estado === "extrajudicial")
     errores.push("El préstamo está en cobranza extrajudicial: la cobranza la realiza la firma de abogados, no la agencia.");
-  if (!Number.isInteger(monto) || monto <= 0) errores.push("Ingrese monto mayor a cero.");
+  if (Number.isNaN(monto)) errores.push("Monto no válido: use un número positivo con máximo 2 decimales (S/ 0.01).");
+  else if (!Number.isInteger(monto) || monto <= 0) errores.push("Ingrese monto mayor a cero.");
   if (Number.isInteger(monto) && monto > 0 && medio === "efectivo" && monto % 10 !== 0)
     errores.push("En efectivo solo se permite 1 decimal (múltiplos de S/ 0.10): los céntimos sueltos de la cuota se redondean a favor del cliente.");
   if (monto > ev.totalCancelar)

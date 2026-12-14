@@ -126,6 +126,12 @@ describe("pagos: orden, adelanto y cancelación", () => {
     expect(validarPago(ev, ev.totalCancelar + 1)).not.toHaveLength(0);
     expect(validarPago(ev, ev.totalCancelar)).toHaveLength(0);
   });
+  it("rechaza montos cero, negativos o no válidos (más de 2 decimales llega como NaN)", () => {
+    const ev = evaluarPrestamo(plan, [], "2026-12-05");
+    expect(validarPago(ev, 0)).toContain("Ingrese monto mayor a cero.");
+    expect(validarPago(ev, -500)).toContain("Ingrese monto mayor a cero.");
+    expect(validarPago(ev, NaN)[0]).toMatch(/máximo 2 decimales/);
+  });
 });
 
 describe("extrajudicial: un año moroso sin ningún abono", () => {

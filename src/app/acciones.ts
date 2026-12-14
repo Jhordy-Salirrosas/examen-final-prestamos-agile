@@ -24,6 +24,12 @@ import { COOKIE_SESION, crearToken, DURACION_SESION, firmarDatos, leerDatos, ver
 import { sembrar } from "@/lib/semilla";
 import { COOKIE_AGENCIA, COOKIE_FECHA, leerSesion, type Sesion } from "@/lib/sesion";
 
+/** Monto en céntimos solo si es positivo y con máximo 2 decimales; si no, NaN (lo rechaza la validación). */
+function montoEstricto(v: FormDataEntryValue | null): number {
+  const t = String(v ?? "").trim();
+  return /^\d+([.,]\d{1,2})?$/.test(t) ? aCentimos(t) : NaN;
+}
+
 const UN_ANIO = 60 * 60 * 24 * 365;
 const COOKIE_RENIEC = "reniec_consulta";
 
@@ -261,7 +267,7 @@ export async function crearPrestamo(_: EstadoFormulario, formData: FormData): Pr
   try {
     id = await otorgarPrestamo(db(), {
       dni,
-      monto: aCentimos(String(formData.get("monto") ?? "")),
+      monto: montoEstricto(formData.get("monto")),
       plazo: Number(formData.get("plazo")),
       fecha,
       telefono: String(formData.get("telefono") ?? "").trim(),
@@ -295,7 +301,7 @@ export async function pagar(_: EstadoFormulario, formData: FormData): Promise<Es
   try {
     id = await registrarPago(db(), {
       prestamoId,
-      monto: aCentimos(String(formData.get("monto") ?? "")),
+      monto: montoEstricto(formData.get("monto")),
       medio,
       nroOperacion: String(formData.get("nro_operacion") ?? ""),
       usuarioId: s.usuario.id,
@@ -324,7 +330,7 @@ export async function abrirCajaAccion(_: EstadoFormulario, formData: FormData): 
       usuarioId: s.usuario.id,
       fecha: s.hoy,
       codigo: String(formData.get("codigo") ?? ""),
-      saldoInicial: aCentimos(String(formData.get("saldo_inicial") ?? "")),
+      saldoInicial: montoEstricto(formData.get("saldo_inicial")),
     });
   } catch (e) {
     return { errores: mensajeError(e) };
@@ -343,7 +349,7 @@ export async function remesaAccion(_: EstadoFormulario, formData: FormData): Pro
       agenciaId: s.usuario.agencia_id!,
       hoy: s.hoy,
       tipo,
-      monto: aCentimos(String(formData.get("monto") ?? "")),
+      monto: montoEstricto(formData.get("monto")),
       codigo: String(formData.get("codigo") ?? ""),
     });
   } catch (e) {

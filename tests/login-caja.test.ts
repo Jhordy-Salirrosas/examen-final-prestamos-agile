@@ -235,3 +235,14 @@ describe("judicial automático: un año moroso sin abonos", () => {
     expect(ev.estado).toBe("moroso");
   });
 });
+
+describe("fechas fuera de rango (origen de la caja con año 0272)", () => {
+  it("rechaza años fuera de 2000–2100 en cualquier formato", async () => {
+    const { esFechaValida, leerFecha } = await import("@/lib/fechas");
+    expect(esFechaValida("0272-02-16")).toBe(false);
+    expect(leerFecha("16/02/0272")).toBeNull();
+    expect(leerFecha("16/02/1999")).toBeNull();
+    expect(leerFecha("31/02/2026")).toBeNull();
+    expect(leerFecha("16/02/2027")).toBe("2027-02-16");
+  });
+});
