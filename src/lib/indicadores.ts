@@ -12,7 +12,6 @@ export interface PrestamoEvaluado {
 export interface PagoAgencia {
   fecha: Fecha;
   monto: Centimos;
-  monto_mora: Centimos;
   agencia_id: number;
 }
 
@@ -26,17 +25,15 @@ export interface Kpis {
   activos: number;
   carteraVigente: Centimos; // capital pendiente de préstamos activos (vigentes + morosos)
   morosos: number;
-  montoMoroso: Centimos; // cuotas vencidas + mora de los morosos
+  montoMoroso: Centimos; // cuotas vencidas de los morosos
   venceHoy: number;
   montoVenceHoy: Centimos;
   venceSemana: number;
   montoVenceSemana: Centimos;
   recaudadoMes: Centimos; // pagos recibidos en el ámbito durante el mes de `hoy`
   pagosMes: number;
-  moraCobradaMes: Centimos;
-  moraPendiente: Centimos; // mora acumulada por cobrar de los morosos
-  moraExtrajudicial: Centimos; // mora de préstamos ya derivados a la firma de abogados
   extrajudiciales: number;
+  montoExtrajudicial: Centimos; // deuda (capital + interés) derivada a la firma de abogados
 }
 
 /** `agencia` = null para todas las agencias (gerente). Los pagos se cuentan en la agencia donde se recibieron. */
@@ -51,17 +48,15 @@ export function calcularKpis(prestamos: PrestamoEvaluado[], pagos: PagoAgencia[]
     activos: ps.filter(activo).length,
     carteraVigente: suma(ps.filter(activo), (p) => p.ev.capitalPendiente),
     morosos: morosos.length,
-    montoMoroso: suma(morosos, (p) => p.ev.deudaVencida + p.ev.moraPendiente),
+    montoMoroso: suma(morosos, (p) => p.ev.deudaVencida),
     venceHoy: hoyL.length,
     montoVenceHoy: suma(hoyL, (p) => cuotaDeHoy(p.ev)),
     venceSemana: semana.length,
     montoVenceSemana: suma(semana, (p) => p.ev.proximaCuota?.pendiente ?? 0),
     recaudadoMes: suma(pg, (g) => g.monto),
     pagosMes: pg.length,
-    moraCobradaMes: suma(pg, (g) => g.monto_mora),
-    moraPendiente: suma(morosos, (p) => p.ev.moraPendiente),
-    moraExtrajudicial: suma(extra, (p) => p.ev.moraPendiente),
     extrajudiciales: extra.length,
+    montoExtrajudicial: suma(extra, (p) => p.ev.totalCancelar),
   };
 }
 
@@ -121,7 +116,7 @@ export function listaCobranza<T extends PrestamoEvaluado>(prestamos: T[]) {
       vencimiento: p.ev.proximaCuota!.vencimiento,
       cuotasVencidas: p.ev.cuotas.filter((c) => c.situacion === "vencida").length,
       cuotaHoy: cuotaDeHoy(p.ev),
-      aCobrar: p.ev.deudaVencida + cuotaDeHoy(p.ev) + p.ev.moraPendiente,
+      aCobrar: p.ev.deudaVencida + cuotaDeHoy(p.ev),
     }))
     .sort((a, b) => a.vencimiento.localeCompare(b.vencimiento) || b.aCobrar - a.aCobrar);
 }

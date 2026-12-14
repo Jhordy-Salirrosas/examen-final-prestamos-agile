@@ -54,13 +54,15 @@ export default async function ComprobantePago({
           <table>
             <thead><tr><th>Concepto</th><th className="num">Importe</th></tr></thead>
             <tbody>
-              {d.mora > 0 && <tr><td>Mora (1 % diario)</td><td className="num">{soles(d.mora)}</td></tr>}
               {d.cuotas.map((q) => (
                 <tr key={q.numero}>
                   <td>Cuota {q.numero} (vence {formatoFecha(q.vencimiento)}) {q.completa ? "— cancelada" : "— pago parcial"}</td>
                   <td className="num">{soles(q.monto)}</td>
                 </tr>
               ))}
+              {(d.redondeo ?? 0) > 0 && (
+                <tr data-testid="comprobante-redondeo"><td>Redondeo a favor del cliente (efectivo, céntimos sueltos)</td><td className="num">-{soles(d.redondeo!)}</td></tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -79,11 +81,6 @@ export default async function ComprobantePago({
               <span>{d.proximaCuota.vencimiento < c.fecha ? "Cuota vencida pendiente" : "Próximo pago"}</span>
               <span>Cuota {d.proximaCuota.numero}: {soles(d.proximaCuota.pendiente)} (vence {formatoFecha(d.proximaCuota.vencimiento)})</span>
             </div>
-          )}
-          {d.moraDetenidaHasta && (
-            <p style={{ fontSize: 12, margin: "8px 0 0", background: "var(--amarillo-f)", padding: "6px 8px", borderRadius: 6 }}>
-              Amortización parcial de deuda atrasada: la mora queda detenida hasta el {formatoFecha(d.moraDetenidaHasta)}.
-            </p>
           )}
         </div>
         <div className="sello">{d.estadoDespues === "pagado" ? "CANCELADO" : "PAGADO"}</div>

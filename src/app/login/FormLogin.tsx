@@ -24,8 +24,8 @@ export default function FormLogin({ cuentas }: { cuentas: Cuenta[] }) {
         <Errores errores={estado.errores} />
         <button type="submit" disabled={enviando}>{enviando ? "Ingresando…" : "Ingresar"}</button>
       </form>
-      <div className="demo-cuentas" data-testid="cuentas-demo">
-        <h2>Cuentas de demostración (exposición)</h2>
+      <details className="demo-cuentas" data-testid="cuentas-demo">
+        <summary><h2 style={{ display: "inline" }}>Cuentas de demostración</h2> <span className="mini">(panel auxiliar solo para la exposición)</span></summary>
         <table>
           <thead><tr><th>Rol</th><th>Usuario</th><th>Clave</th><th /></tr></thead>
           <tbody>
@@ -43,7 +43,7 @@ export default function FormLogin({ cuentas }: { cuentas: Cuenta[] }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </details>
     </>
   );
 }

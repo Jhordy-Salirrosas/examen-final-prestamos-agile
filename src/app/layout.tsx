@@ -8,7 +8,7 @@ import { cerrarSesion } from "./acciones";
 
 export const metadata: Metadata = {
   title: "Préstamos Costa Norte",
-  description: "Registro de préstamos personales por agencia, caja, cronograma de pagos, mora y cobranza.",
+  description: "Registro de préstamos personales por agencia, caja, cronograma de pagos y cobranza.",
 };
 
 export const dynamic = "force-dynamic";
@@ -52,7 +52,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </header>
             <div className={`aviso-fecha ${s.simulada ? "" : "real"}`}>
               {s.simulada
-                ? `⏱ FECHA SIMULADA: ${formatoFechaLarga(s.hoy)} (${formatoFecha(s.hoy)}). Los vencimientos, la mora, los estados y la caja se calculan a esta fecha${!esGerente && s.cajaAbierta ? " · caja del día simulado abierta automáticamente para pruebas" : ""} (fecha real: ${formatoFecha(s.hoyReal)}).`
+                ? `⏱ FECHA SIMULADA: ${formatoFechaLarga(s.hoy)} (${formatoFecha(s.hoy)}). Los vencimientos, los estados y la caja se calculan a esta fecha${!esGerente && s.cajaAbierta ? " · caja del día simulado abierta automáticamente para pruebas" : ""} (fecha real: ${formatoFecha(s.hoyReal)}).`
                 : `Fecha actual: ${formatoFecha(s.hoy)} · Usuario: ${s.usuario.nombre}${s.usuario.agencia ? ` — Agencia ${s.usuario.agencia}` : " — gerencia (solo lectura)"}`}
             </div>
             <main>{children}</main>

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatoFecha, formatoFechaLarga } from "@/lib/fechas";
-import { MORA_DIARIA, soles, TASA_PERIODO, describirCuotas } from "@/lib/negocio";
+import { soles, TASA_PERIODO, describirCuotas } from "@/lib/negocio";
 import { cargarPrestamos } from "@/lib/repositorio";
 import { sesionLectura } from "@/lib/sesion";
 import BotonImprimir from "../../../componentes/BotonImprimir";
@@ -74,9 +74,10 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
         </div>
         <p style={{ fontSize: 12, marginTop: 14 }}>
           Puede pagar en cualquiera de nuestras agencias (Chimbote, Trujillo, Chiclayo, Piura y Tumbes) en efectivo, Yape o
-          transferencia, antes o el mismo día del vencimiento. Pasada la fecha, la cuota genera una mora de {MORA_DIARIA * 100} % diario
-          sobre la deuda atrasada y el cliente queda como moroso (no podrá acceder a nuevos préstamos). Puede adelantar cuotas;
-          no hay refinanciamiento. Con un año de morosidad sin ningún abono la deuda pasa a proceso judicial.
+          transferencia, antes o el mismo día del vencimiento. Pasada la fecha, el cliente queda como moroso
+          (no se cobra mora, pero no podrá acceder a nuevos préstamos hasta ponerse al día). En efectivo se paga en múltiplos de
+          S/ 0.10: los céntimos sueltos de una cuota se redondean a su favor. Puede adelantar cuotas;
+          no hay refinanciamiento. Con un año de morosidad sin ningún abono la deuda pasa a cobranza extrajudicial (firma de abogados).
         </p>
         <div className="firma">
           <div>{p.cliente.nombre}<br />DNI {p.cliente.dni}</div>

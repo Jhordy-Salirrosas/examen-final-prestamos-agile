@@ -6,6 +6,7 @@ import {
   evaluarPrestamo,
   generarCronograma,
   nombreCompleto,
+  redondeoEfectivo,
   resumirCliente,
   soles,
   validarPago,
@@ -15,6 +16,7 @@ import {
   type CuotaPlan,
   type Evaluacion,
   type MedioPago,
+  type PagoHistorico,
   type PersonaReniec,
   type ResumenCliente,
 } from "./negocio";
@@ -37,7 +39,7 @@ export interface PagoFila {
   id: number;
   fecha: Fecha;
   monto: Centimos;
-  monto_mora: Centimos;
+  redondeo: Centimos;
   monto_cuotas: Centimos;
   medio: MedioPago;
   nro_operacion: string | null;
@@ -99,7 +101,7 @@ export async function cargarPrestamos(q: Q, hoy: Fecha, f: FiltroCarga = {}): Pr
   const [cuotas, pagos] = await Promise.all([
     q`select prestamo_id, numero, vencimiento, cuota, interes, amortizacion, saldo
       from cuotas where prestamo_id = any(${ids}) order by prestamo_id, numero`,
-    q`select g.id, g.prestamo_id, g.fecha, g.monto, g.monto_mora, g.monto_cuotas, g.medio, g.nro_operacion,
+    q`select g.id, g.prestamo_id, g.fecha, g.monto, g.redondeo, g.monto_cuotas, g.medio, g.nro_operacion,
              g.comprobante, g.agencia_id, a.nombre as agencia
       from pagos g join agencias a on a.id = g.agencia_id
       where g.prestamo_id = any(${ids}) order by g.fecha, g.id`,
@@ -125,7 +127,7 @@ export async function cargarPrestamos(q: Q, hoy: Fecha, f: FiltroCarga = {}): Pr
       id: Number(g.id),
       fecha: g.fecha,
       monto: aCentimos(g.monto),
-      monto_mora: aCentimos(g.monto_mora),
+      redondeo: aCentimos(g.redondeo),
       monto_cuotas: aCentimos(g.monto_cuotas),
       medio: g.medio,
       nro_operacion: g.nro_operacion,
@@ -156,7 +158,7 @@ export async function cargarPrestamos(q: Q, hoy: Fecha, f: FiltroCarga = {}): Pr
       },
       plan,
       pagos: pg,
-      ev: evaluarPrestamo(plan, pg.map((p) => ({ id: p.id, fecha: p.fecha, monto: p.monto })), hoy),
+      ev: evaluarPrestamo(plan, pg.map((p) => ({ id: p.id, fecha: p.fecha, monto: p.monto, redondeo: p.redondeo })), hoy),
     };
   });
 }
@@ -265,9 +267,10 @@ export interface DatosPago {
 }
 
 /** Calcula cómo se aplica un pago con fecha `hoy` y el detalle que se guarda para el comprobante. */
-export function calcularPago(plan: CuotaPlan[], historico: { id: number; fecha: Fecha; monto: Centimos }[], hoy: Fecha, monto: Centimos) {
+export function calcularPago(plan: CuotaPlan[], historico: PagoHistorico[], hoy: Fecha, monto: Centimos, medio: MedioPago = "efectivo") {
   const antes = evaluarPrestamo(plan, historico, hoy);
-  const despues = evaluarPrestamo(plan, historico, hoy, monto);
+  const redondeo = medio === "efectivo" ? redondeoEfectivo(plan, historico, hoy, monto) : 0;
+  const despues = evaluarPrestamo(plan, historico, hoy, monto, redondeo);
   const ap = despues.aplicaciones.get(-1)!;
   const detalle = {
     cuotas: ap.cuotas.map((c) => ({
@@ -275,20 +278,18 @@ export function calcularPago(plan: CuotaPlan[], historico: { id: number; fecha: 
       vencimiento: plan.find((x) => x.numero === c.numero)!.vencimiento,
       cuota: plan.find((x) => x.numero === c.numero)!.cuota,
     })),
-    mora: ap.mora,
+    redondeo: ap.redondeo,
     deudaAntes: antes.totalCancelar,
-    moraAntes: antes.moraPendiente,
     saldoDespues: despues.totalCancelar,
     estadoDespues: despues.estado,
     proximaCuota: despues.proximaCuota
       ? { numero: despues.proximaCuota.numero, vencimiento: despues.proximaCuota.vencimiento, pendiente: despues.proximaCuota.pendiente }
       : null,
-    moraDetenidaHasta: ap.moraDetenidaHasta,
   };
   return { antes, despues, ap, detalle };
 }
 
-/** Registra un pago en cualquier agencia: mora primero, luego la cuota más antigua. */
+/** Registra un pago en cualquier agencia: se aplica a la cuota más antigua pendiente. */
 export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<number> {
   return (await sql.begin(async (tx) => {
     const q = tx as unknown as Q;
@@ -298,20 +299,20 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     if (d.medio !== "efectivo" && !d.nroOperacion?.trim())
       throw new ErrorNegocio([`Ingrese el número de operación de ${d.medio === "yape" ? "Yape" : "la transferencia"}.`]);
     const [pr] = await cargarPrestamos(q, hoy, { prestamoId: d.prestamoId });
-    const historico = pr.pagos.map((p) => ({ id: p.id, fecha: p.fecha, monto: p.monto }));
+    const historico = pr.pagos.map((p) => ({ id: p.id, fecha: p.fecha, monto: p.monto, redondeo: p.redondeo }));
     if (pr.pagos.some((p) => p.fecha > hoy))
       throw new ErrorNegocio(["Hay pagos con fecha posterior a la fecha actual simulada: avance la fecha para registrar."]);
     if (hoy < pr.fecha) throw new ErrorNegocio(["La fecha actual es anterior al desembolso del préstamo."]);
     const errores = validarPago(pr.ev, d.monto, d.medio);
     if (errores.length) throw new ErrorNegocio(errores);
-    const { ap, detalle } = calcularPago(pr.plan, historico, hoy, d.monto);
+    const { ap, detalle } = calcularPago(pr.plan, historico, hoy, d.monto, d.medio);
     const [{ serie }] = await q`select serie from agencias where id = ${d.agenciaId}`;
     const [{ n }] = await q`select nextval('comprobante_seq') as n`;
     const comprobante = `${serie}-${String(n).padStart(8, "0")}`;
     const [pg] = await q`
-      insert into pagos (prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, monto_mora, monto_cuotas, comprobante, detalle)
+      insert into pagos (prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, redondeo, monto_cuotas, comprobante, detalle)
       values (${d.prestamoId}, ${d.agenciaId}, ${d.usuarioId}, ${hoy}, ${d.medio}, ${d.medio === "efectivo" ? null : d.nroOperacion!.trim()},
-              ${d.monto / 100}, ${ap.mora / 100}, ${(d.monto - ap.mora) / 100}, ${comprobante}, ${q.json(detalle)})
+              ${d.monto / 100}, ${ap.redondeo / 100}, ${(d.monto + ap.redondeo) / 100}, ${comprobante}, ${q.json(detalle)})
       returning id`;
     await insertarMovimiento(q, { cajaId: d.cajaId, tipo: "cobro", monto: d.monto, medio: d.medio, referencia: comprobante, prestamoId: d.prestamoId, pagoId: Number(pg.id) });
     return Number(pg.id);
@@ -325,7 +326,7 @@ export interface Comprobante {
   medio: MedioPago;
   nro_operacion: string | null;
   monto: Centimos;
-  monto_mora: Centimos;
+  redondeo: Centimos;
   monto_cuotas: Centimos;
   agencia_pago: string;
   agencia_prestamo: string;
@@ -337,20 +338,18 @@ export interface Comprobante {
   plazo: number;
   detalle: {
     cuotas: { numero: number; monto: Centimos; completa: boolean; vencimiento: Fecha; cuota: Centimos }[];
-    mora: Centimos;
+    redondeo?: Centimos;
     deudaAntes: Centimos;
-    moraAntes: Centimos;
     saldoDespues: Centimos;
     estadoDespues: string;
     proximaCuota: { numero: number; vencimiento: Fecha; pendiente: Centimos } | null;
-    moraDetenidaHasta: Fecha | null;
   };
   creado_en: string;
 }
 
 export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante | null> {
   const [r] = await q`
-    select g.id, g.comprobante, g.fecha, g.medio, g.nro_operacion, g.monto, g.monto_mora, g.monto_cuotas, g.detalle,
+    select g.id, g.comprobante, g.fecha, g.medio, g.nro_operacion, g.monto, g.redondeo, g.monto_cuotas, g.detalle,
            g.creado_en::text as creado_en,
            ap.nombre as agencia_pago, a.nombre as agencia_prestamo, u.nombre as usuario, p.id as prestamo_id,
            p.capital, p.plazo_meses, c.dni, c.nombres, c.apellido_paterno, c.apellido_materno
@@ -369,7 +368,7 @@ export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante 
     medio: r.medio,
     nro_operacion: r.nro_operacion,
     monto: aCentimos(r.monto),
-    monto_mora: aCentimos(r.monto_mora),
+    redondeo: aCentimos(r.redondeo),
     monto_cuotas: aCentimos(r.monto_cuotas),
     agencia_pago: r.agencia_pago,
     agencia_prestamo: r.agencia_prestamo,

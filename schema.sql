@@ -100,7 +100,8 @@ create table pagos (
   medio           text not null check (medio in ('efectivo', 'yape', 'transferencia')),
   nro_operacion   text,
   monto           numeric(12,2) not null check (monto > 0),
-  monto_mora      numeric(12,2) not null default 0,
+  monto_mora      numeric(12,2) not null default 0,  -- en desuso: el sistema no cobra mora
+  redondeo        numeric(12,2) not null default 0,  -- céntimos condonados por redondeo en efectivo
   monto_cuotas    numeric(12,2) not null default 0,
   comprobante     text not null unique,
   detalle         jsonb not null,             -- cuotas cubiertas, saldo restante (para el comprobante)

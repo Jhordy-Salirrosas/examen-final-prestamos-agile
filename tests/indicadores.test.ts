@@ -20,20 +20,18 @@ const todos = [venceHoy, moroso, pagado, semana];
 describe("indicadores del dashboard", () => {
   it("KPI por agencia: cartera, morosos, vence hoy y recaudado del mes", () => {
     const pagos = [
-      { fecha: "2026-12-02", monto: S(100), monto_mora: S(5), agencia_id: 2 },
-      { fecha: "2026-11-30", monto: S(999), monto_mora: 0, agencia_id: 2 }, // otro mes
-      { fecha: "2026-12-05", monto: S(50), monto_mora: 0, agencia_id: 1 }, // otra agencia
+      { fecha: "2026-12-02", monto: S(100), agencia_id: 2 },
+      { fecha: "2026-11-30", monto: S(999), agencia_id: 2 }, // otro mes
+      { fecha: "2026-12-05", monto: S(50), agencia_id: 1 }, // otra agencia
     ];
     const k = calcularKpis(todos, pagos, HOY, 2);
     expect(k.activos).toBe(2);
     expect(k.carteraVigente).toBe(S(5000));
     expect(k.morosos).toBe(1);
-    expect(k.montoMoroso).toBe(moroso.ev.deudaVencida + moroso.ev.moraPendiente);
+    expect(k.montoMoroso).toBe(moroso.ev.deudaVencida);
     expect(k.venceHoy).toBe(1);
     expect(k.montoVenceHoy).toBe(venceHoy.ev.cuotas[0].cuota);
     expect(k.recaudadoMes).toBe(S(100));
-    expect(k.moraCobradaMes).toBe(S(5));
-    expect(k.moraPendiente).toBe(moroso.ev.moraPendiente);
     const g = calcularKpis(todos, pagos, HOY, null);
     expect(g.activos).toBe(3);
     expect(g.venceSemana).toBe(1);
@@ -61,7 +59,7 @@ describe("indicadores del dashboard", () => {
   it("lista de cobranza: morosos y vence hoy, del vencimiento más antiguo al más reciente", () => {
     const l = listaCobranza(todos);
     expect(l.map((f) => f.p.id)).toEqual([moroso.id, venceHoy.id]);
-    expect(l[0].aCobrar).toBe(moroso.ev.deudaVencida + moroso.ev.moraPendiente);
+    expect(l[0].aCobrar).toBe(moroso.ev.deudaVencida);
     expect(l[1].aCobrar).toBe(venceHoy.ev.cuotas[0].cuota);
   });
 });

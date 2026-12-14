@@ -93,10 +93,8 @@ export default function FormNuevoPrestamo({
               <select id="tipo_documento" name="tipo_documento" value={tipo} onChange={(e) => { setTipo(e.target.value); setDni(""); setConsulta(null); }}>
                 <option value="DNI">DNI (peruano)</option>
                 <option value="RUC">RUC 10 (persona natural)</option>
-                <option value="CE">Carné de extranjería (se rechaza)</option>
-                <option value="PAS">Pasaporte (se rechaza)</option>
               </select>
-              <small>DNI vigente o RUC 10 · RUC 20 (empresa) se rechaza</small>
+              <small>Solo peruanos: DNI vigente o RUC 10. RUC 20 (empresa), carné de extranjería y pasaporte no se atienden.</small>
             </div>
             <div className="campo">
               <label htmlFor="dni">{esRuc ? "N.° de RUC" : "N.° de DNI"}</label>
@@ -140,14 +138,6 @@ export default function FormNuevoPrestamo({
               <div className="muted" style={{ marginTop: 4 }}>El cliente se unifica por su DNI: el RUC 10 comparte el mismo tope de S/ 10 000 y los mismos bloqueos.</div>
             </div>
           )}
-          {!docAceptado && (
-            <div className="alerta error" role="alert" data-testid="rechazo-documento">
-              <b>{tipo === "CE" ? "Carné de extranjería" : "Pasaporte"} rechazado.</b> El negocio solo presta a <b>nacionales
-              (peruanos) con DNI vigente</b> y no fallecido, verificado en el padrón RENIEC, para que el nombre sea exacto en un
-              eventual proceso judicial. No se atiende con carné de extranjería, pasaporte ni a extranjeros no domiciliados.
-              <div style={{ marginTop: 6 }}>Para continuar, seleccione «DNI (peruano)».</div>
-            </div>
-          )}
           {consulta && !persona && <Errores errores={consulta.errores} />}
           {persona && (
             <>
@@ -160,7 +150,7 @@ export default function FormNuevoPrestamo({
                 </label>
                 <div className="nombre-dni" data-testid="nombre-reniec">{persona.nombreCompleto}</div>
                 <small>
-                  El nombre se copia exacto de la fuente (tildes, Ñ y espacios) para que sea válido en un proceso judicial.
+                  El nombre se copia exacto de la fuente (tildes, Ñ y espacios) para que sea válido en la cobranza extrajudicial.
                   {!enLinea && <> Nacimiento: {persona.nacimiento ? formatoFecha(persona.nacimiento) : "—"} · Caducidad del DNI: {persona.caducidad ? formatoFecha(persona.caducidad) : "no caduca"}.</>}
                 </small>
               </div>

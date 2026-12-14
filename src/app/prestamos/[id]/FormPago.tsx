@@ -4,7 +4,7 @@ import { useActionState, useMemo, useState } from "react";
 import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { formatoFecha } from "@/lib/fechas";
-import { aCentimos, decimalesDe, evaluarPrestamo, soles, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
+import { aCentimos, decimalesDe, efectivoRedondeado, evaluarPrestamo, redondeoEfectivo, soles, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
 
 export default function FormPago(props: {
   prestamoId: number;
@@ -26,8 +26,9 @@ export default function FormPago(props: {
   const errTexto = montoVacio ? [] : validarTextoMonto(monto, medio);
   // Con el monto vacío no se muestran errores (solo la indicación de ingresar el monto).
   const errores = montoVacio ? [] : errTexto.length ? errTexto : validarPago(ev, centimos, medio);
+  const redondeo = !montoVacio && errores.length === 0 && medio === "efectivo" ? redondeoEfectivo(plan, pagos, hoy, centimos) : 0;
   const simulacion = useMemo(
-    () => (!montoVacio && errores.length === 0 ? evaluarPrestamo(plan, pagos, hoy, centimos) : null),
+    () => (!montoVacio && errores.length === 0 ? evaluarPrestamo(plan, pagos, hoy, centimos, redondeo) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [monto, medio, plan, pagos, hoy],
   );
@@ -36,38 +37,39 @@ export default function FormPago(props: {
   if (!agenciaCobra) return <div className="alerta error" data-testid="pago-bloqueado">Su caja está cerrada: abra la caja de su agencia para registrar cobros (también los interagencia).</div>;
   if (ev.estado === "pagado") return <div className="alerta ok">Préstamo cancelado. No tiene deuda pendiente.</div>;
   if (ev.estado === "extrajudicial")
-    return <div className="alerta error">En Proceso judicial: la agencia no recibe pagos, la cobranza es de la firma de abogados.</div>;
+    return <div className="alerta error">En cobranza extrajudicial: la agencia no recibe pagos, la cobranza es de la firma de abogados.</div>;
 
   const pendientes = ev.cuotas.filter((c) => c.pendiente > 0);
   const atajos: [string, number][] = [];
-  if (ev.deudaVencida > 0) atajos.push(["Ponerse al día (vencido + mora)", ev.deudaVencida + ev.moraPendiente]);
-  if (pendientes[0]) atajos.push([`Cuota ${pendientes[0].numero}${ev.moraPendiente ? " + mora" : ""}`, pendientes[0].pendiente + ev.moraPendiente]);
-  if (pendientes.length > 1) {
-    const dos = pendientes.slice(0, 2).reduce((s, c) => s + c.pendiente, 0) + ev.moraPendiente;
-    atajos.push(["Adelantar 2 cuotas", dos]);
-  }
+  if (ev.deudaVencida > 0) atajos.push(["Ponerse al día (vencido)", ev.deudaVencida]);
+  if (pendientes[0]) atajos.push([`Cuota ${pendientes[0].numero}`, pendientes[0].pendiente]);
+  if (pendientes.length > 1) atajos.push(["Adelantar 2 cuotas", pendientes.slice(0, 2).reduce((s, c) => s + c.pendiente, 0)]);
   atajos.push(["Cancelar todo", ev.totalCancelar]);
 
-  const maxDeuda = (ev.totalCancelar / 100).toFixed(2);
-  const maxEfectivo = (Math.floor(ev.totalCancelar / 10) / 10).toFixed(1);
   const esEfectivo = medio === "efectivo";
+  // En efectivo los atajos se redondean hacia abajo a S/ 0.10: los céntimos sueltos se condonan al registrar.
+  const valorAtajo = (v: number) => (esEfectivo ? efectivoRedondeado(v) : v);
+  const maxDeuda = (ev.totalCancelar / 100).toFixed(2);
+  const maxEfectivo = (efectivoRedondeado(ev.totalCancelar) / 100).toFixed(1);
 
   return (
     <form action={accion} onSubmit={() => setMontoEnviado(monto)}>
       <input type="hidden" name="prestamo" value={prestamoId} />
       <p className="muted" style={{ marginTop: 0 }}>
-        El pago se aplica primero a la mora y luego a la cuota más antigua; el excedente adelanta las siguientes cuotas
-        (sin refinanciamiento ni descuento de intereses).
+        El pago se aplica a la cuota vencida más antigua y luego a las siguientes; el excedente adelanta cuotas
+        (sin mora, sin refinanciamiento ni descuento de intereses). En efectivo se cobra en múltiplos de S/ 0.10 y los
+        céntimos sueltos de la cuota (máx. S/ 0.09) se redondean a favor del cliente.
       </p>
       <div className="fila" style={{ marginBottom: 8 }}>
-        {atajos.map(([t, v]) => (
+        {atajos.filter(([, v]) => valorAtajo(v) > 0).map(([t, v]) => (
           <button
             key={t}
             type="button"
             className="sec chico"
-            onClick={() => setMonto(esEfectivo && v % 10 === 0 ? (v / 100).toFixed(1) : (v / 100).toFixed(2))}
+            data-atajo={t}
+            onClick={() => setMonto(esEfectivo ? (valorAtajo(v) / 100).toFixed(1) : (v / 100).toFixed(2))}
           >
-            {t}: {soles(v)}
+            {t}: {soles(valorAtajo(v))}
           </button>
         ))}
       </div>
@@ -91,9 +93,9 @@ export default function FormPago(props: {
             }}
           />
           <small>
-            Máx. {soles(ev.totalCancelar)} ·{" "}
+            Máx. {soles(esEfectivo ? efectivoRedondeado(ev.totalCancelar) : ev.totalCancelar)} ·{" "}
             {esEfectivo
-              ? "Efectivo: 1 decimal (múltiplos de S/ 0.10)."
+              ? "Efectivo: 1 decimal (múltiplos de S/ 0.10); céntimos sueltos de la cuota se redondean a favor del cliente."
               : `${medio === "yape" ? "Yape" : "Transferencia"}: 2 decimales (S/ 0.01).`}
           </small>
         </div>
@@ -127,12 +129,11 @@ export default function FormPago(props: {
         <div className="alerta info">
           <b>Aplicación del pago al {formatoFecha(hoy)}:</b>
           <ul>
-            {ap.mora > 0 && <li>Mora: {soles(ap.mora)}</li>}
             {ap.cuotas.map((c) => (
               <li key={c.numero}>Cuota {c.numero}: {soles(c.monto)} {c.completa ? "(cancelada)" : "(parcial)"}</li>
             ))}
+            {ap.redondeo > 0 && <li data-testid="redondeo">Redondeo a favor del cliente (efectivo): {soles(ap.redondeo)} — no entra a caja.</li>}
             <li>Saldo después del pago: <b>{soles(simulacion.totalCancelar)}</b></li>
-            {ap.moraDetenidaHasta && <li>Amortización parcial: la mora se detiene hasta el {formatoFecha(ap.moraDetenidaHasta)}.</li>}
           </ul>
         </div>
       )}

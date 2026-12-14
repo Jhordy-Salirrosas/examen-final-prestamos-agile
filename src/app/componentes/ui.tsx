@@ -11,7 +11,7 @@ export function Leyenda() {
       <span><i className="muestra m-amarillo" />Vence hoy</span>
       <span><i className="muestra m-verde" />Vence esta semana (próximos 7 días)</span>
       <span><i className="muestra m-negro" />Pagado</span>
-      <span><i className="muestra m-morado" />Judicial</span>
+      <span><i className="muestra m-morado" />Extrajudicial (firma de abogados)</span>
       <span><i className="muestra m-ninguno" />Vigente al día</span>
     </div>
   );
@@ -26,7 +26,7 @@ const TEXTO_COLOR: Record<Color, string> = {
   amarillo: "Vence hoy",
   verde: "Vence esta semana",
   negro: "Pagado",
-  morado: "Judicial",
+  morado: "Extrajudicial",
   ninguno: "",
 };
 
@@ -35,41 +35,30 @@ export function Aviso({ color }: { color: Color }) {
   return <span className={`etiqueta e-${color}`}>{TEXTO_COLOR[color]}</span>;
 }
 
-/** Días que faltan para proceso judicial: se avisa cuando quedan 30 días o menos. */
+/** Días que faltan para pasar a cobranza extrajudicial: se avisa cuando quedan 30 días o menos. */
 export const AVISO_EXTRAJUDICIAL_DIAS = 30;
 
-/** Estado + aviso de vencimiento + «Mora detenida» + cuenta regresiva a proceso judicial. */
+/** Estado + aviso de vencimiento + cuenta regresiva a cobranza extrajudicial. */
 export function Badges({ ev }: { ev: Evaluacion }) {
   const aviso = ev.color === "amarillo" || ev.color === "verde" ? ev.color : "ninguno";
   return (
     <span className="badges">
       <Estado estado={ev.estado} />
       <Aviso color={aviso} />
-      {ev.moraDetenidaHasta && (
-        <span className="etiqueta detenida" data-badge="mora-detenida" title={`Amortizó parte de lo atrasado: no corre mora hasta el ${formatoFecha(ev.moraDetenidaHasta)}`}>
-          Mora detenida
-        </span>
-      )}
-      {ev.moraTopada && (
-        <span className="etiqueta detenida" data-badge="mora-topada" title="La mora acumulada llegó al capital pendiente: ya no aumenta">
-          Mora en tope
-        </span>
-      )}
       {ev.diasParaExtrajudicial !== null && ev.diasParaExtrajudicial <= AVISO_EXTRAJUDICIAL_DIAS && (
         <span className="etiqueta cuenta" data-badge="dias-extrajudicial">
-          Judicial en {ev.diasParaExtrajudicial} d
+          Extrajudicial en {ev.diasParaExtrajudicial} d
         </span>
       )}
     </span>
   );
 }
 
-/** Deuda total desglosada: capital pendiente + interés pendiente + mora. */
+/** Deuda total desglosada: capital pendiente + interés pendiente. */
 export function Desglose({ ev }: { ev: Evaluacion }) {
   return (
     <span className="desglose">
       Cap. {soles(ev.capitalPendiente)} · Int. {soles(ev.interesPendiente)}
-      {ev.moraPendiente > 0 && <> · <b style={{ color: "var(--rojo)" }}>Mora {soles(ev.moraPendiente)}</b></>}
     </span>
   );
 }
@@ -86,7 +75,7 @@ export function TablaPrestamos({ lista, hoy }: { lista: PrestamoCompleto[]; hoy:
               <th className="num">Capital</th>
               <th>Próximo vencimiento</th>
               <th className="num">Cuota pendiente</th>
-              <th className="num" title="Capital pendiente + interés pendiente + mora">Deuda total</th>
+              <th className="num" title="Capital pendiente + interés pendiente">Deuda total</th>
               <th>Estado</th>
             </tr>
           </thead>

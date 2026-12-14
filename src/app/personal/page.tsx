@@ -40,7 +40,7 @@ export default async function Personal() {
           <table data-testid="tabla-personal">
             <thead>
               <tr>
-                <th className="col-cliente">Nombre</th><th>Rol</th><th>Agencia</th><th>Usuario</th><th>Caja de hoy</th>
+                <th className="col-cliente">Nombre · rol · usuario</th><th>Agencia</th><th>Caja de hoy</th>
                 <th className="num">Préstamos del mes</th><th className="num">Cobros del mes</th><th>Último cierre</th>
               </tr>
             </thead>
@@ -53,10 +53,13 @@ export default async function Personal() {
                 const dif = ult ? aCentimos(String(ult.diferencia)) : 0;
                 return (
                   <tr key={u.id} data-usuario={u.usuario ?? ""}>
-                    <td><b>{u.nombre}</b></td>
-                    <td>{u.rol === "gerente" ? <span className="etiqueta e-negro">Gerente</span> : <span className="etiqueta e-vigente">Asesor de venta</span>}</td>
+                    <td>
+                      <b>{u.nombre}</b>
+                      <span className="mini" style={{ display: "block" }}>
+                        {u.rol === "gerente" ? "Gerente" : "Asesor de venta"} · <code>{u.usuario}</code>
+                      </span>
+                    </td>
                     <td>{u.agencia ?? "Todas"}</td>
-                    <td><code>{u.usuario}</code></td>
                     <td>
                       {u.rol === "gerente" ? <span className="mini">No opera caja</span>
                         : !caja ? <span className="etiqueta e-rojo">Sin abrir</span>

@@ -1,9 +1,9 @@
 // Datos semilla para la demostración. Se generan RELATIVOS a la fecha `hoy` con las mismas
-// reglas del sistema (cronograma, mora, aplicación de pagos), de modo que siempre existan
+// reglas del sistema (cronograma, aplicación de pagos, redondeo en efectivo), de modo que siempre existan
 // préstamos que vencen hoy, esta semana, morosos, pagados y extrajudiciales.
 // Todo se calcula en memoria y se inserta en una sola transacción (rápido aunque la BD esté lejos).
 import { finDeMes, sumarDias, type Fecha } from "./fechas";
-import { evaluarPrestamo, generarCronograma, resumirCliente, validarSolicitud, verificarIdentidad, type MedioPago } from "./negocio";
+import { efectivoRedondeado, evaluarPrestamo, generarCronograma, resumirCliente, validarSolicitud, verificarIdentidad, type MedioPago } from "./negocio";
 import { calcularPago, type Q } from "./repositorio";
 import { hashClave } from "./auth";
 import { CUENTAS_DEMO } from "./cuentas";
@@ -48,7 +48,7 @@ const PADRON: Persona[] = [
 ];
 
 type Pago =
-  | { dia: number; cuotas: number; medio?: MedioPago; agencia?: number } // paga mora + N cuotas
+  | { dia: number; cuotas: number; medio?: MedioPago; agencia?: number } // paga N cuotas
   | { dia: number; mitadVencida: true; medio?: MedioPago; agencia?: number } // amortización parcial
   | { dia: number; monto: number; medio?: MedioPago; agencia?: number }; // monto fijo (soles)
 
@@ -167,9 +167,9 @@ export async function sembrar(sql: Q, hoy: Fecha) {
   // Préstamos, cuotas y pagos calculados con las reglas reales.
   const prestamos: Record<string, unknown>[] = [];
   const cuotas: Record<string, unknown>[] = [];
-  type PagoTmp = { prestamo_id: number; agencia_id: number; usuario_id: number; fecha: Fecha; medio: MedioPago; monto: number; mora: number; detalle: unknown; nro: string | null };
+  type PagoTmp = { prestamo_id: number; agencia_id: number; usuario_id: number; fecha: Fecha; medio: MedioPago; monto: number; redondeo: number; detalle: unknown; nro: string | null };
   const pagos: PagoTmp[] = [];
-  const evaluados: { dni: string; capital: number; plan: ReturnType<typeof generarCronograma>; pagos: { id: number; fecha: Fecha; monto: number }[] }[] = [];
+  const evaluados: { dni: string; capital: number; plan: ReturnType<typeof generarCronograma>; pagos: { id: number; fecha: Fecha; monto: number; redondeo?: number }[] }[] = [];
   lista.forEach((e, idx) => {
     const id = idx + 1;
     const capital = Math.round(e.capital * 100);
@@ -190,23 +190,25 @@ export async function sembrar(sql: Q, hoy: Fecha) {
         interes: c.interes / 100, amortizacion: c.amortizacion / 100, saldo: c.saldo / 100,
       });
     }
-    const historico: { id: number; fecha: Fecha; monto: number }[] = [];
+    const historico: { id: number; fecha: Fecha; monto: number; redondeo?: number }[] = [];
     for (const p of e.pagos ?? []) {
       const fecha = sumarDias(e.fecha, p.dia);
       if (fecha > hoy) continue;
       const ev = evaluarPrestamo(plan, historico, fecha);
       let monto: number;
       if ("cuotas" in p) {
-        monto = ev.moraPendiente + ev.cuotas.filter((c) => c.pendiente > 0).slice(0, p.cuotas).reduce((s, c) => s + c.pendiente, 0);
+        monto = ev.cuotas.filter((c) => c.pendiente > 0).slice(0, p.cuotas).reduce((s, c) => s + c.pendiente, 0);
       } else if ("mitadVencida" in p) {
-        monto = ev.moraPendiente + Math.round(ev.deudaVencida / 2);
+        monto = Math.round(ev.deudaVencida / 2);
       } else monto = Math.round(p.monto * 100);
-      const { ap, detalle } = calcularPago(plan, historico, fecha, monto);
-      historico.push({ id: historico.length + 1, fecha, monto });
-      const agencia = p.agencia ?? e.agencia;
       const medio = p.medio ?? "efectivo";
+      // En efectivo se cobra en múltiplos de S/ 0.10 (los céntimos sueltos de la cuota se redondean a favor del cliente).
+      if (medio === "efectivo") monto = efectivoRedondeado(monto);
+      const { ap, detalle } = calcularPago(plan, historico, fecha, monto, medio);
+      historico.push({ id: historico.length + 1, fecha, monto, redondeo: ap.redondeo });
+      const agencia = p.agencia ?? e.agencia;
       pagos.push({
-        prestamo_id: id, agencia_id: agencia, usuario_id: usuarioDe(agencia), fecha, medio, monto, mora: ap.mora, detalle,
+        prestamo_id: id, agencia_id: agencia, usuario_id: usuarioDe(agencia), fecha, medio, monto, redondeo: ap.redondeo, detalle,
         nro: medio === "efectivo" ? null : String(10000000 + id * 97 + p.dia),
       });
     }
@@ -216,8 +218,8 @@ export async function sembrar(sql: Q, hoy: Fecha) {
   pagos.sort((a, b) => (a.fecha === b.fecha ? a.prestamo_id - b.prestamo_id : a.fecha < b.fecha ? -1 : 1));
   const filasPagos = pagos.map((g, i) => ({
     id: i + 1, prestamo_id: g.prestamo_id, agencia_id: g.agencia_id, usuario_id: g.usuario_id, fecha: g.fecha,
-    medio: g.medio, nro_operacion: g.nro, monto: g.monto / 100, monto_mora: g.mora / 100,
-    monto_cuotas: (g.monto - g.mora) / 100, comprobante: `${SERIES[g.agencia_id]}-${String(i + 1).padStart(8, "0")}`,
+    medio: g.medio, nro_operacion: g.nro, monto: g.monto / 100, redondeo: g.redondeo / 100,
+    monto_cuotas: (g.monto + g.redondeo) / 100, comprobante: `${SERIES[g.agencia_id]}-${String(i + 1).padStart(8, "0")}`,
     detalle: g.detalle,
   }));
 
@@ -284,11 +286,11 @@ export async function sembrar(sql: Q, hoy: Fecha) {
             as t(id bigint, cliente_id bigint, agencia_id smallint, usuario_id smallint, fecha date, capital numeric, plazo_meses int, cuota_fija numeric)`;
     await q`insert into cuotas ${q(cuotas)}`;
     if (filasPagos.length) {
-      await q`insert into pagos (id, prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, monto_mora, monto_cuotas, comprobante, detalle)
+      await q`insert into pagos (id, prestamo_id, agencia_id, usuario_id, fecha, medio, nro_operacion, monto, redondeo, monto_cuotas, comprobante, detalle)
               overriding system value
               select * from jsonb_to_recordset(${q.json(filasPagos as never)})
               as t(id bigint, prestamo_id bigint, agencia_id smallint, usuario_id smallint, fecha date, medio text, nro_operacion text,
-                   monto numeric, monto_mora numeric, monto_cuotas numeric, comprobante text, detalle jsonb)`;
+                   monto numeric, redondeo numeric, monto_cuotas numeric, comprobante text, detalle jsonb)`;
     }
     await q`select setval(pg_get_serial_sequence('clientes', 'id'), ${clientes.length})`;
     await q`select setval(pg_get_serial_sequence('prestamos', 'id'), ${prestamos.length})`;

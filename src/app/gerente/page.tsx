@@ -28,12 +28,11 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
       activos: activos.length,
       capitalActivo: activos.reduce((t, p) => t + p.ev.capitalPendiente, 0),
       morosos,
-      montoMoroso: morosos.reduce((t, p) => t + p.ev.deudaVencida + p.ev.moraPendiente, 0),
+      montoMoroso: morosos.reduce((t, p) => t + p.ev.deudaVencida, 0),
       extrajudiciales: propios.filter((p) => p.ev.estado === "extrajudicial"),
       pagados: propios.filter((p) => p.ev.estado === "pagado").length,
       ingresosMes: ingresos.filter((g) => mismoMes(g.fecha, s.hoy)).reduce((t, g) => t + g.monto, 0),
       ingresosTotal: ingresos.reduce((t, g) => t + g.monto, 0),
-      moraCobrada: ingresos.reduce((t, g) => t + g.monto_mora, 0),
     };
   });
   // KPIs y listas según el filtro de agencia; el comparativo y los gráficos muestran siempre las 5 agencias.
@@ -49,7 +48,6 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
     pagados: sum((f) => f.pagados),
     ingresosMes: sum((f) => f.ingresosMes),
     ingresosTotal: sum((f) => f.ingresosTotal),
-    moraCobrada: sum((f) => f.moraCobrada),
   };
   const extra = vista.flatMap((f) => f.extrajudiciales);
   const morosos = vista.flatMap((f) => f.morosos).sort((a, b) => b.ev.diasAtraso - a.ev.diasAtraso);
@@ -75,9 +73,9 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
       <section className="kpis">
         <div className="kpi azul"><div className="t"><i className="punto" />Préstamos activos</div><div className="v">{tot.activos}</div><div className="s">Cartera <b>{soles(tot.capitalActivo)}</b></div></div>
         <div className="kpi rojo"><div className="t"><i className="punto" />Morosos</div><div className="v">{tot.morosos}</div><div className="s"><b>{tasaMora} %</b> de los activos · {soles(tot.montoMoroso)}</div></div>
-        <div className="kpi morado"><div className="t"><i className="punto" />Judiciales</div><div className="v">{tot.extrajudiciales}</div><div className="s">Derivados a la firma de abogados</div></div>
+        <div className="kpi morado"><div className="t"><i className="punto" />Extrajudiciales</div><div className="v">{tot.extrajudiciales}</div><div className="s">Derivados a la firma de abogados</div></div>
         <div className="kpi verde"><div className="t"><i className="punto" />Ingresos {nombreMes(s.hoy)}</div><div className="v">{soles(tot.ingresosMes)}</div><div className="s">{filtro ? <>Agencia <b>{nombreFiltro}</b></> : <>Mayor: <b>{mejorIngreso?.agencia.nombre}</b></>}</div></div>
-        <div className="kpi negro"><div className="t"><i className="punto" />Ingresos acumulados</div><div className="v">{soles(tot.ingresosTotal)}</div><div className="s">Mora cobrada <b>{soles(tot.moraCobrada)}</b></div></div>
+        <div className="kpi negro"><div className="t"><i className="punto" />Ingresos acumulados</div><div className="v">{soles(tot.ingresosTotal)}</div><div className="s">Pagos recibidos desde el inicio</div></div>
       </section>
 
       <section className="grid3 graficos separado">
@@ -89,7 +87,7 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
             series={[
               { nombre: "Al día", color: COLOR.alDia },
               { nombre: "Moroso", color: COLOR.rojo },
-              { nombre: "Judicial", color: COLOR.morado },
+              { nombre: "Extrajudicial", color: COLOR.morado },
             ]}
             filas={carteraPorAgencia(prestamos, agencias.map((a) => a.id)).map((c) => ({
               etiqueta: agencias.find((a) => a.id === c.agenciaId)!.nombre,
@@ -98,14 +96,14 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
           />
         </div>
         <div className="panel">
-          <h2>Activos, morosos y judiciales</h2>
+          <h2>Activos, morosos y extrajudiciales</h2>
           <p className="nota">Cantidad de préstamos por agencia.</p>
           <BarrasAgrupadas
-            titulo="Activos, morosos y judiciales por agencia"
+            titulo="Activos, morosos y extrajudiciales por agencia"
             series={[
               { nombre: "Activos", color: COLOR.alDia },
               { nombre: "Morosos", color: COLOR.rojo },
-              { nombre: "Judiciales", color: COLOR.morado },
+              { nombre: "Extrajudiciales", color: COLOR.morado },
             ]}
             filas={filas.map((f) => ({ etiqueta: f.agencia.nombre, valores: [f.activos, f.morosos.length, f.extrajudiciales.length] }))}
           />
@@ -130,8 +128,8 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
             <thead>
               <tr>
                 <th>Agencia</th><th className="num">Activos</th><th className="num">Cartera vigente</th><th className="num">Morosos</th>
-                <th className="num">Vencido + mora</th><th className="num">Judiciales</th><th className="num">Pagados</th>
-                <th className="num">Ingresos del mes</th><th className="num">Ingresos acumulados</th><th className="num">Mora cobrada</th>
+                <th className="num">Vencido</th><th className="num">Extrajud.</th><th className="num">Pagados</th>
+                <th className="num">Ingresos del mes</th><th className="num">Ingresos acumulados</th>
               </tr>
             </thead>
             <tbody>
@@ -146,7 +144,6 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
                   <td className="num">{f.pagados}</td>
                   <td className="num">{soles(f.ingresosMes)}</td>
                   <td className="num">{soles(f.ingresosTotal)}</td>
-                  <td className="num">{soles(f.moraCobrada)}</td>
                 </tr>
               ))}
             </tbody>
@@ -154,7 +151,7 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
               <tr>
                 <th>{nombreFiltro ? `Total ${nombreFiltro}` : "Total"}</th><th className="num">{tot.activos}</th><th className="num">{soles(tot.capitalActivo)}</th><th className="num">{tot.morosos}</th>
                 <th className="num">{soles(tot.montoMoroso)}</th><th className="num">{tot.extrajudiciales}</th><th className="num">{tot.pagados}</th>
-                <th className="num">{soles(tot.ingresosMes)}</th><th className="num">{soles(tot.ingresosTotal)}</th><th className="num">{soles(tot.moraCobrada)}</th>
+                <th className="num">{soles(tot.ingresosMes)}</th><th className="num">{soles(tot.ingresosTotal)}</th>
               </tr>
             </tfoot>
           </table>
@@ -163,16 +160,16 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
 
       <div>
         <div className="panel">
-          <h2>Clientes en Proceso judicial (para la firma de abogados){nombreFiltro && ` · ${nombreFiltro}`}</h2>
+          <h2>Clientes en cobranza extrajudicial (para la firma de abogados){nombreFiltro && ` · ${nombreFiltro}`}</h2>
           <div className="tabla-marco"><div className="tabla-scroll">
             <table>
-              <thead><tr><th className="col-cliente">Cliente</th><th>DNI</th><th>Agencia</th><th>Judicial desde</th><th className="num">Deuda total</th></tr></thead>
+              <thead><tr><th className="col-cliente">Cliente</th><th>DNI</th><th>Agencia</th><th>Extrajudicial desde</th><th className="num">Deuda total</th></tr></thead>
               <tbody>
                 {extra.map((p) => (
                   <tr key={p.id} className="c-morado">
                     <td><Link href={`/prestamos/${p.id}`}><b>{p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>{p.codigo}</span></td>
                     <td>{p.cliente.dni}</td><td>{p.agencia}</td><td>{formatoFecha(p.ev.extrajudicialDesde!)}</td>
-                    <td className="num"><b>{soles(p.ev.totalCancelar)}</b><span className="desglose" style={{ display: "block" }}>Cap. {soles(p.ev.capitalPendiente)} · Int. {soles(p.ev.interesPendiente)} · Mora {soles(p.ev.moraPendiente)}</span></td>
+                    <td className="num"><b>{soles(p.ev.totalCancelar)}</b><span className="desglose" style={{ display: "block" }}>Cap. {soles(p.ev.capitalPendiente)} · Int. {soles(p.ev.interesPendiente)}</span></td>
                   </tr>
                 ))}
                 {extra.length === 0 && <tr><td colSpan={5} className="muted">Ninguno.</td></tr>}
@@ -184,17 +181,16 @@ export default async function PanelGerente({ searchParams }: { searchParams: Pro
           <h2>Clientes morosos{nombreFiltro && ` · ${nombreFiltro}`}</h2>
           <div className="tabla-marco"><div className="tabla-scroll">
             <table>
-              <thead><tr><th className="col-cliente">Cliente</th><th>Agencia</th><th className="num">Días de atraso</th><th className="num">Vencido + mora</th><th>Aviso</th></tr></thead>
+              <thead><tr><th className="col-cliente">Cliente</th><th>Agencia</th><th className="num">Días de atraso</th><th className="num">Vencido</th><th>Aviso</th></tr></thead>
               <tbody>
                 {morosos.map((p) => (
                   <tr key={p.id} className="c-rojo">
                     <td><Link href={`/prestamos/${p.id}`}><b>{p.cliente.nombre}</b></Link><span className="mini" style={{ display: "block" }}>{p.codigo}</span></td>
                     <td>{p.agencia}</td><td className="num">{p.ev.diasAtraso}</td>
-                    <td className="num">{soles(p.ev.deudaVencida + p.ev.moraPendiente)}</td>
+                    <td className="num">{soles(p.ev.deudaVencida)}</td>
                     <td>
-                      {p.ev.moraDetenidaHasta && <span className="etiqueta detenida">Mora detenida</span>}
                       {p.ev.diasParaExtrajudicial !== null && p.ev.diasParaExtrajudicial <= 30 && (
-                        <span className="etiqueta cuenta">Judicial en {p.ev.diasParaExtrajudicial} d</span>
+                        <span className="etiqueta cuenta">Extrajudicial en {p.ev.diasParaExtrajudicial} d</span>
                       )}
                     </td>
                   </tr>

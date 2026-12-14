@@ -78,8 +78,9 @@ export default async function Cierres({ searchParams }: { searchParams: Promise<
           <table data-testid="tabla-cierres">
             <thead>
               <tr>
-                <th>Fecha</th><th>Agencia</th><th>Responsable</th><th>Hermes (Remesa / Precinto)</th><th className="num">Saldo inicial</th><th className="num">Cobros efectivo</th>
-                <th className="num">Desembolsos</th><th className="num">Esperado</th><th className="num">Declarado</th><th className="num">Diferencia</th><th>Estado</th>
+                <th>Fecha</th><th>Agencia · responsable</th><th className="num">Diferencia</th><th>Estado</th>
+                <th className="num">Esperado</th><th className="num">Declarado</th><th className="num">Saldo inicial</th>
+                <th className="num">Cobros efectivo</th><th className="num">Desembolsos</th><th>Hermes (remesa · precinto)</th>
               </tr>
             </thead>
             <tbody>
@@ -88,29 +89,30 @@ export default async function Cierres({ searchParams }: { searchParams: Promise<
                 const dif = c.diferencia ?? 0;
                 return (
                   <tr key={c.id} className={dif !== 0 ? "c-rojo" : undefined} data-caja={c.id} data-estado="cerrada">
-                    <td><Link href={`/cierres?id=${c.id}`}><b>{formatoFecha(c.fecha)}</b></Link></td>
-                    <td>{c.agencia}</td>
-                    <td>{c.usuario}</td>
-                    <td>
-                      <span className="etiqueta e-hermes" style={{ marginRight: 6 }}>Hermes</span>
-                      <code>{c.codigo_remesa}</code>
-                      <span className="mini" style={{ display: "block" }}>Precinto <code>{precintoHermes(c.codigo_remesa)}</code></span>
-                    </td>
-                    <td className="num">{soles(c.saldo_inicial)}</td>
-                    <td className="num">{soles(a.cobrosEfectivo)}</td>
-                    <td className="num">{soles(a.desembolsos)}</td>
-                    <td className="num">{soles(c.esperado ?? a.esperado)}</td>
-                    <td className="num">{c.declarado === null ? "—" : soles(c.declarado)}</td>
+                    <td><Link href={`/cierres?id=${c.id}`}><b>{formatoFecha(c.fecha)}</b></Link><span className="mini" style={{ display: "block" }}>cierre {c.cerrada_en ? hora(c.cerrada_en) : "—"}</span></td>
+                    <td><b>{c.agencia}</b><span className="mini" style={{ display: "block" }}>{c.usuario}</span></td>
                     <td className="num" style={{ fontWeight: 700, color: dif < 0 ? "var(--rojo)" : undefined }}>
                       {`${dif > 0 ? "+" : ""}${soles(dif)}`}
                     </td>
                     <td>
-                      <span className="etiqueta e-negro">Cerrada {c.cerrada_en ? hora(c.cerrada_en) : ""}</span>
+                      {dif === 0
+                        ? <span className="etiqueta e-verde">Cuadró</span>
+                        : dif < 0
+                          ? <span className="etiqueta e-rojo">Faltante</span>
+                          : <span className="etiqueta e-amarillo">Sobrante</span>}
+                    </td>
+                    <td className="num">{soles(c.esperado ?? a.esperado)}</td>
+                    <td className="num">{c.declarado === null ? "—" : soles(c.declarado)}</td>
+                    <td className="num">{soles(c.saldo_inicial)}</td>
+                    <td className="num">{soles(a.cobrosEfectivo)}</td>
+                    <td className="num">{soles(a.desembolsos)}</td>
+                    <td className="mini" style={{ whiteSpace: "nowrap" }}>
+                      <code>{c.codigo_remesa}</code> · <code>{precintoHermes(c.codigo_remesa)}</code>
                     </td>
                   </tr>
                 );
               })}
-              {cerradas.length === 0 && <tr><td colSpan={11} className="muted" style={{ textAlign: "center" }}>Sin cierres registrados en el periodo.</td></tr>}
+              {cerradas.length === 0 && <tr><td colSpan={10} className="muted" style={{ textAlign: "center" }}>Sin cierres registrados en el periodo.</td></tr>}
             </tbody>
           </table>
         </div></div>

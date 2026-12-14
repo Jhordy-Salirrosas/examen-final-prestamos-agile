@@ -66,19 +66,14 @@ describe("identidad: mayor de 18 (sin edad máxima), DNI vigente, fallecido y di
   });
 });
 
-describe("tope de mora", () => {
-  it("la mora acumulada nunca supera el capital pendiente", () => {
+describe("sin mora", () => {
+  it("el atraso no genera recargos: la deuda total sigue siendo capital + interés", () => {
     const plan = generarCronograma(S(1000), 1, "2025-01-01");
-    for (const dias of [100, 200, 400]) {
+    for (const dias of [1, 100, 300]) {
       const ev = evaluarPrestamo(plan, [], sumarDias(plan[0].vencimiento, dias));
-      expect(ev.moraPendiente).toBeLessThanOrEqual(ev.capitalPendiente);
+      expect(ev.totalCancelar).toBe(plan[0].cuota);
+      expect(ev.estado).not.toBe("vigente");
     }
-    const lejos = evaluarPrestamo(plan, [], sumarDias(plan[0].vencimiento, 300));
-    expect(lejos.moraPendiente).toBe(lejos.capitalPendiente);
-    expect(lejos.moraTopada).toBe(true);
-    const cerca = evaluarPrestamo(plan, [], sumarDias(plan[0].vencimiento, 10));
-    expect(cerca.moraTopada).toBe(false);
-    expect(cerca.moraPendiente).toBeLessThan(cerca.capitalPendiente);
   });
 });
 
@@ -185,7 +180,7 @@ describe("nuevo préstamo: monto mínimo S/ 1 y bloqueos por estado", () => {
     expect(validarSolicitud({ monto: S(100), plazo: 1, fecha: "2025-08-15" }, moroso, "2025-08-15").join(" ")).toMatch(/MOROSO/);
     const judicial = resumirCliente([{ capital: S(500), ev: evaluarPrestamo(plan, [], "2026-08-15") }]);
     expect(judicial.estado).toBe("extrajudicial");
-    expect(validarSolicitud({ monto: S(100), plazo: 1, fecha: "2026-08-15" }, judicial, "2026-08-15").join(" ")).toMatch(/Proceso judicial/);
+    expect(validarSolicitud({ monto: S(100), plazo: 1, fecha: "2026-08-15" }, judicial, "2026-08-15").join(" ")).toMatch(/EXTRAJUDICIAL/);
   });
 });
 
@@ -214,13 +209,12 @@ describe("pagos: monto vacío, 1 decimal en efectivo y cuota más antigua primer
     expect(validarTextoMonto("10.55", "yape")).toEqual([]);
     expect(validarTextoMonto("10.555", "yape")[0]).toMatch(/2 decimales/);
   });
-  it("con dos cuotas vencidas, el pago cubre mora y luego la cuota 1 antes que la 2", () => {
+  it("con dos cuotas vencidas, el pago cubre la cuota 1 antes que la 2", () => {
     const plan = generarCronograma(S(1000), 3, "2026-06-01");
     const antes = evaluarPrestamo(plan, [], "2026-08-20");
     expect(antes.cuotas.filter((c) => c.situacion === "vencida").length).toBe(2);
-    const ev = evaluarPrestamo(plan, [], "2026-08-20", antes.moraPendiente + S(50));
+    const ev = evaluarPrestamo(plan, [], "2026-08-20", S(50));
     const ap = ev.aplicaciones.get(-1)!;
-    expect(ap.mora).toBe(antes.moraPendiente);
     expect(ap.cuotas).toEqual([{ numero: 1, monto: S(50), completa: false }]);
   });
 });

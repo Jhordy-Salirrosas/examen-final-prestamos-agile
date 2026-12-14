@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatoFecha, sumarDias } from "@/lib/fechas";
-import { describirCuotas, ETIQUETA_ESTADO, MORA_DIARIA, resumirCliente, soles, TASA_PERIODO } from "@/lib/negocio";
+import { describirCuotas, ETIQUETA_ESTADO, resumirCliente, soles, TASA_PERIODO } from "@/lib/negocio";
 import { cargarPrestamos, type PrestamoCompleto } from "@/lib/repositorio";
 import { sesionLectura } from "@/lib/sesion";
 import { Badges } from "../../componentes/ui";
@@ -36,7 +36,6 @@ export default async function DetallePrestamo({
   const eventos = lineaDeTiempo(p, s.hoy);
   const interagencia = !esGerente && p.agenciaId !== s.usuario.agencia_id;
   const volver = esGerente ? "/gerente" : interagencia ? "/consulta" : "/";
-  const moraDiaria = ev.deudaVencida > 0 && !ev.moraDetenidaHasta && ev.estado === "moroso" ? Math.round(ev.deudaVencida * MORA_DIARIA) : 0;
 
   return (
     <>
@@ -94,7 +93,7 @@ export default async function DetallePrestamo({
             <dt>Agencia</dt><dd>{p.agencia} · {p.asesor}</dd>
             <dt>Desembolso</dt><dd>{formatoFecha(p.fecha)} · {soles(p.capital)}</dd>
             <dt>Plazo</dt><dd>{p.plazo} mes(es) · {describirCuotas(p.plan)}, cada 30 días</dd>
-            <dt>Tasa</dt><dd>TEA 30 % ({(TASA_PERIODO * 100).toFixed(4)} % cada 30 días) · mora {MORA_DIARIA * 100} % diario</dd>
+            <dt>Tasa</dt><dd>TEA 30 % ({(TASA_PERIODO * 100).toFixed(4)} % cada 30 días) · sin mora por atraso</dd>
             <dt>Total del cronograma</dt><dd>{soles(totalCuotas)}</dd>
           </dl>
         </div>
@@ -113,28 +112,21 @@ export default async function DetallePrestamo({
         </div>
 
         <div className="tarjetas" style={{ marginTop: 16 }}>
-          <div className="tarjeta"><div className="t">Pagado</div><div className="v">{soles(ev.totalPagado)}</div><div className="s">incluye mora cobrada {soles(ev.moraPagada)}</div></div>
+          <div className="tarjeta"><div className="t">Pagado</div><div className="v">{soles(ev.totalPagado)}</div><div className="s">{ev.totalRedondeo > 0 ? `+ redondeo a favor del cliente ${soles(ev.totalRedondeo)}` : "dinero recibido"}</div></div>
           <div className={`tarjeta ${ev.deudaVencida ? "rojo" : ""}`}><div className="t">Cuotas vencidas</div><div className="v">{soles(ev.deudaVencida)}</div><div className="s">{ev.diasAtraso} días de atraso</div></div>
           <div className="tarjeta"><div className="t">Capital pendiente</div><div className="v">{soles(ev.capitalPendiente)}</div><div className="s">de {soles(p.capital)} prestados</div></div>
           <div className="tarjeta"><div className="t">Interés pendiente</div><div className="v">{soles(ev.interesPendiente)}</div><div className="s">compensatorio TEA 30 %</div></div>
-          <div className={`tarjeta ${ev.moraPendiente ? "rojo" : ""}`}><div className="t">Mora pendiente</div><div className="v">{soles(ev.moraPendiente)}</div><div className="s">{moraDiaria > 0 ? `corre ${soles(moraDiaria)} por día` : ev.moraDetenidaHasta ? "detenida este mes" : "sin mora"}</div></div>
-          <div className="tarjeta" style={{ background: "#eef3fb", borderColor: "#bcd0f0" }}><div className="t">Deuda total (para cancelar hoy)</div><div className="v">{soles(ev.totalCancelar)}</div><div className="s">capital + interés + mora</div></div>
+          <div className="tarjeta" style={{ background: "#eef3fb", borderColor: "#bcd0f0" }}><div className="t">Deuda total (para cancelar hoy)</div><div className="v">{soles(ev.totalCancelar)}</div><div className="s">capital + interés (sin mora)</div></div>
         </div>
         {ev.estado === "moroso" && ev.diasParaExtrajudicial !== null && (
           <div className={`alerta ${ev.diasParaExtrajudicial <= 30 ? "error" : "info"}`} data-testid="aviso-extrajudicial">
-            {ev.diasParaExtrajudicial === 0 ? "Hoy" : <>Faltan <b>{ev.diasParaExtrajudicial} día(s)</b></>} para que pase a <b>Proceso judicial</b>{" "}
+            {ev.diasParaExtrajudicial === 0 ? "Hoy" : <>Faltan <b>{ev.diasParaExtrajudicial} día(s)</b></>} para que pase a <b>cobranza extrajudicial</b>{" "}
             (el {formatoFecha(sumarDias(s.hoy, ev.diasParaExtrajudicial))}): un año moroso sin ningún abono. Cualquier abono reinicia el conteo.
-          </div>
-        )}
-        {ev.moraDetenidaHasta && (
-          <div className="alerta warn">
-            El cliente amortizó una parte de la deuda atrasada: la mora está <b>detenida hasta el {formatoFecha(ev.moraDetenidaHasta)}</b> (fin de mes).
-            Desde el día siguiente vuelve a correr el 1 % diario sobre el saldo atrasado.
           </div>
         )}
         {ev.estado === "extrajudicial" && (
           <div className="alerta error">
-            Préstamo en <b>Proceso judicial</b> desde el {formatoFecha(ev.extrajudicialDesde!)}: un año de morosidad sin ningún abono.
+            Préstamo en <b>cobranza extrajudicial</b> desde el {formatoFecha(ev.extrajudicialDesde!)}: un año de morosidad sin ningún abono.
             La cobranza la realiza la firma de abogados; el cliente no puede recibir nuevos préstamos.
           </div>
         )}
@@ -202,7 +194,7 @@ export default async function DetallePrestamo({
 
 interface Evento { fecha: string; tipo: string; titulo: string; texto?: string; pagoId?: number; comprobante?: string; orden: number }
 
-/** Desembolso, pagos (con su aplicación), caída en mora, extrajudicial, hoy y próximo vencimiento. */
+/** Desembolso, pagos (con su aplicación), paso a moroso, extrajudicial, hoy y próximo vencimiento. */
 function lineaDeTiempo(p: PrestamoCompleto, hoy: string): Evento[] {
   const ev = p.ev;
   const e: Evento[] = [{ fecha: p.fecha, tipo: "", titulo: `Desembolso de ${soles(p.capital)}`, texto: `${describirCuotas(p.plan)} · Agencia ${p.agencia} · ${p.asesor}`, orden: 0 }];
@@ -210,14 +202,14 @@ function lineaDeTiempo(p: PrestamoCompleto, hoy: string): Evento[] {
     if (g.fecha > hoy) continue;
     const ap = ev.aplicaciones.get(g.id);
     const partes = [
-      ap && ap.mora > 0 ? `mora ${soles(ap.mora)}` : null,
       ...(ap?.cuotas ?? []).map((c) => `cuota ${c.numero}${c.completa ? "" : " (parcial)"} ${soles(c.monto)}`),
+      ap && ap.redondeo > 0 ? `incluye redondeo a favor del cliente ${soles(ap.redondeo)}` : null,
     ].filter(Boolean);
     e.push({
       fecha: g.fecha,
       tipo: "pago",
       titulo: `Pago de ${soles(g.monto)} · ${MEDIO[g.medio]}${g.nro_operacion ? ` (op. ${g.nro_operacion})` : ""}`,
-      texto: `Agencia ${g.agencia}${g.agencia_id !== p.agenciaId ? " (otra agencia)" : ""} · aplicado a: ${partes.join(", ") || "—"}${ap?.moraDetenidaHasta ? ` · mora detenida hasta el ${formatoFecha(ap.moraDetenidaHasta)}` : ""}`,
+      texto: `Agencia ${g.agencia}${g.agencia_id !== p.agenciaId ? " (otra agencia)" : ""} · aplicado a: ${partes.join(", ") || "—"}`,
       pagoId: g.id,
       comprobante: g.comprobante,
       orden: 1,
@@ -225,14 +217,14 @@ function lineaDeTiempo(p: PrestamoCompleto, hoy: string): Evento[] {
   }
   const vencida = ev.cuotas.find((c) => c.situacion === "vencida");
   if (vencida) {
-    e.push({ fecha: sumarDias(vencida.vencimiento, 1), tipo: "alerta-t", titulo: `Cae en mora: cuota ${vencida.numero} sin pagar`, texto: `Desde aquí corre 1 % diario sobre la deuda vencida.`, orden: 2 });
+    e.push({ fecha: sumarDias(vencida.vencimiento, 1), tipo: "alerta-t", titulo: `Pasa a moroso: cuota ${vencida.numero} sin pagar`, texto: `No puede recibir otro préstamo hasta ponerse al día (sin mora por atraso).`, orden: 2 });
   }
   if (ev.extrajudicialDesde) {
-    e.push({ fecha: ev.extrajudicialDesde, tipo: "extra", titulo: "Pasa a Proceso judicial", texto: "Un año moroso sin ningún abono: la cobranza pasa a la firma de abogados.", orden: 3 });
+    e.push({ fecha: ev.extrajudicialDesde, tipo: "extra", titulo: "Pasa a cobranza extrajudicial", texto: "Un año moroso sin ningún abono: la cobranza pasa a la firma de abogados.", orden: 3 });
   }
   e.push({ fecha: hoy, tipo: "hoy", titulo: `Hoy: ${ETIQUETA_ESTADO[ev.estado]}`, texto: ev.estado === "pagado" ? "Préstamo cancelado." : `Deuda total ${soles(ev.totalCancelar)}`, orden: 4 });
   if (ev.estado === "moroso" && ev.diasParaExtrajudicial !== null) {
-    e.push({ fecha: sumarDias(hoy, ev.diasParaExtrajudicial), tipo: "futuro", titulo: "Pasaría a proceso judicial si no abona", orden: 5 });
+    e.push({ fecha: sumarDias(hoy, ev.diasParaExtrajudicial), tipo: "futuro", titulo: "Pasaría a cobranza extrajudicial si no abona", orden: 5 });
   } else if (ev.estado === "vigente" && ev.proximaCuota && ev.proximaCuota.vencimiento > hoy) {
     e.push({ fecha: ev.proximaCuota.vencimiento, tipo: "futuro", titulo: `Próximo vencimiento: cuota ${ev.proximaCuota.numero}`, texto: soles(ev.proximaCuota.pendiente), orden: 5 });
   }
