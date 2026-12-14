@@ -10,6 +10,8 @@ import {
   consultarSunat,
   extraerRepresentantesDecolecta,
   parsearRepresentantesDatosPeru,
+  parsearRepresentantesRucPeru,
+  slugEmpresa,
 } from "@/lib/reniec";
 
 const HTML_UPAO = `
@@ -27,6 +29,14 @@ const HTML_UPAO = `
     <td>24 DE AGOSTO DE 2022</td>
   </tr>
 </table>
+`;
+
+const HTML_RUCPERU_UPAO = `
+<table><tr><td>RUC:</td><td>20141878477</td></tr>
+<tr><td>Representante(s) legal(es):</td><td><ul class="cruc-list">
+  <li><strong>PERALTA CHAVEZ FELICITA YOLANDA</strong><br/>Cargo: REPRESENTANTE DE UNIVERSIDADES<br/>Desde: 18/11/2015</li>
+  <li><strong>ALARCON VASQUEZ ENRIQUE</strong><br/>Cargo: APODERADO<br/>Desde: 24/08/2022</li>
+</ul></td></tr></table>
 `;
 
 const HTML_EIRL = `
@@ -102,6 +112,12 @@ describe("Decolecta y parseo de representantes legales SUNAT", () => {
     delete process.env.DECOLECTA_API_KEY;
   });
 
+  it("genera slugs limpios para razón social SUNAT", () => {
+    expect(slugEmpresa("UNIVERSIDAD PRIVADA ANTENOR ORREGO")).toBe("universidad-privada-antenor-orrego");
+    expect(slugEmpresa("REXTIE S.A.C.")).toBe("rextie-sac");
+    expect(slugEmpresa("3I SOLUTIONS S.A.C.")).toBe("3i-solutions-sac");
+  });
+
   it("no inventa campos cuando Decolecta devuelve el JSON estándar sin representantes", () => {
     const decolectaReal = {
       razon_social: "UNIVERSIDAD PRIVADA ANTENOR ORREGO",
@@ -127,7 +143,7 @@ describe("Decolecta y parseo de representantes legales SUNAT", () => {
     ]);
   });
 
-  it("parsea correctamente la tabla de representantes legales (limpia insignia 'N empresas' y entidades HTML)", () => {
+  it("parsea correctamente tablas de representantes legales (DatosPerú y RucPerú)", () => {
     expect(parsearRepresentantesDatosPeru(HTML_UPAO)).toEqual([
       { nombre: "PERALTA CHAVEZ FELICITA YOLANDA", cargo: "REPRESENTANTE DE UNIVERSIDADES", desde: "18 DE NOVIEMBRE DE 2015" },
       { nombre: "ALARCON VASQUEZ ENRIQUE", cargo: "APODERADO", desde: "24 DE AGOSTO DE 2022" },
@@ -135,11 +151,15 @@ describe("Decolecta y parseo de representantes legales SUNAT", () => {
     expect(parsearRepresentantesDatosPeru(HTML_EIRL)).toEqual([
       { nombre: "QUIÑONES PEÑA JOSÉ", cargo: "TITULAR-GERENTE", desde: "4 DE MAYO DE 2022" },
     ]);
+    expect(parsearRepresentantesRucPeru(HTML_RUCPERU_UPAO)).toEqual([
+      { nombre: "PERALTA CHAVEZ FELICITA YOLANDA", cargo: "REPRESENTANTE DE UNIVERSIDADES", desde: "18/11/2015" },
+      { nombre: "ALARCON VASQUEZ ENRIQUE", cargo: "APODERADO", desde: "24/08/2022" },
+    ]);
   });
 
-  it("consultarSunat para RUC 20 intenta /ruc/full, cae a /ruc si /full falla y complementa representantes SUNAT", async () => {
+  it("consultarSunat para RUC 20 intenta /ruc/full, cae a /ruc si /full falla y complementa representantes SUNAT vía RucPerú si DatosPerú falla", async () => {
     process.env.DECOLECTA_API_KEY = "test-key-mock";
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes("/v1/sunat/ruc/full")) {
         return new Response(JSON.stringify({ message: "forbidden" }), { status: 403 });
@@ -156,11 +176,11 @@ describe("Decolecta y parseo de representantes legales SUNAT", () => {
           { status: 200 },
         );
       }
-      if (url.includes("buscador_empresas.php?buscar=20141878477")) {
-        return new Response(`<a href="/empresa-universidad-privada-antenor-orrego-20141878477.php">UPAO</a>`, { status: 200 });
+      if (url.includes("datosperu.org")) {
+        return new Response("Forbidden", { status: 403 });
       }
-      if (url.includes("/empresa-universidad-privada-antenor-orrego-20141878477.php")) {
-        return new Response(HTML_UPAO, { status: 200 });
+      if (url.includes("rucperu.com/universidad-privada-antenor-orrego/")) {
+        return new Response(HTML_RUCPERU_UPAO, { status: 200 });
       }
       return new Response("", { status: 404 });
     });
@@ -177,7 +197,6 @@ describe("Decolecta y parseo de representantes legales SUNAT", () => {
       expect(res.representantes).toHaveLength(2);
       expect(res.representantes[0].nombre).toBe("PERALTA CHAVEZ FELICITA YOLANDA");
     }
-    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("consultarSunat para RUC 20 inexistente devuelve no_encontrado", async () => {

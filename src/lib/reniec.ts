@@ -174,33 +174,112 @@ export function parsearRepresentantesDatosPeru(html: string): RepresentanteLegal
   return lista;
 }
 
+/** Convierte la razón social SUNAT en un slug URL (eliminando puntos de S.A.C. / E.I.R.L.). */
+export function slugEmpresa(razonSocial: string): string {
+  return razonSocial
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\./g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 /**
- * Consulta los representantes legales públicos de SUNAT (directorio DatosPerú) cuando la API de Decolecta
- * no expone el campo de representantes legales para un RUC 20.
+ * Parsea la sección "Representante(s) legal(es)" publicada en RucPerú.
+ * Extrae únicamente nombre completo, cargo y fecha "desde" publicados.
  */
-export async function consultarRepresentantesSunatPublico(ruc: string): Promise<RepresentanteLegal[]> {
-  try {
-    const hdr = { "User-Agent": "Mozilla/5.0 (compatible; PrestamosCostaNorte/1.0)", Accept: "text/html" };
-    const rBuscar = await fetch(`https://www.datosperu.org/buscador_empresas.php?buscar=${ruc}`, {
-      headers: hdr,
-      signal: AbortSignal.timeout(8000),
-      cache: "no-store",
-    });
-    if (!rBuscar.ok) return [];
-    const htmlBuscar = await rBuscar.text();
-    const reEnlace = new RegExp(`href=["'](/empresa-[^"']*${ruc}\\.php)["']`, "i");
-    const m = htmlBuscar.match(reEnlace);
-    if (!m) return [];
-    const rEmpresa = await fetch(`https://www.datosperu.org${m[1]}`, {
-      headers: hdr,
-      signal: AbortSignal.timeout(8000),
-      cache: "no-store",
-    });
-    if (!rEmpresa.ok) return [];
-    return parsearRepresentantesDatosPeru(await rEmpresa.text());
-  } catch {
-    return [];
+export function parsearRepresentantesRucPeru(html: string): RepresentanteLegal[] {
+  const seccion = html.match(/Representante\(s\)\s*legal\(es\):[\s\S]*?<ul[^>]*>([\s\S]*?)<\/ul>/i);
+  if (!seccion) return [];
+  const items = [...seccion[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
+  const vistos = new Set<string>();
+  const lista: RepresentanteLegal[] = [];
+  for (const [, item] of items) {
+    const mNombre = item.match(/<strong[^>]*>([\s\S]*?)<\/strong>/i);
+    if (!mNombre) continue;
+    const nombre = limpiar(decodificarHtml(mNombre[1].replace(/<[^>]+>/g, " ")));
+    const texto = decodificarHtml(item.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " "));
+    const mCargo = texto.match(/Cargo:\s*([^\n]+)/i);
+    const mDesde = texto.match(/Desde:\s*([^\n]+)/i);
+    const cargo = limpiar(mCargo?.[1] ?? "") || "REPRESENTANTE LEGAL";
+    const desde = limpiar(mDesde?.[1] ?? "") || undefined;
+    if (!nombre) continue;
+    const clave = `${nombre}|${cargo}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    lista.push({ nombre, cargo, ...(desde && desde !== "-" ? { desde } : {}) });
   }
+  return lista;
+}
+
+async function fetchHtmlPublico(url: string): Promise<string | null> {
+  try {
+    const r = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0", Accept: "text/html,application/xhtml+xml" },
+      signal: AbortSignal.timeout(7000),
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    return await r.text();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Consulta los representantes legales públicos de SUNAT (DatosPerú y RucPerú) cuando la API de Decolecta
+ * no expone el campo de representantes legales para un RUC 20. Verifica siempre que la página corresponda al RUC.
+ */
+export async function consultarRepresentantesSunatPublico(ruc: string, razonSocial = ""): Promise<RepresentanteLegal[]> {
+  const slug = razonSocial ? slugEmpresa(razonSocial) : "";
+
+  // 1. Intento directo en paralelo contra páginas cacheadas por slug (DatosPerú y RucPerú).
+  if (slug) {
+    const [htmlDp, htmlRp] = await Promise.all([
+      fetchHtmlPublico(`https://www.datosperu.org/empresa-${slug}-${ruc}.php`),
+      fetchHtmlPublico(`https://rucperu.com/${slug}/`),
+    ]);
+    if (htmlDp && htmlDp.includes(ruc)) {
+      const reps = parsearRepresentantesDatosPeru(htmlDp);
+      if (reps.length > 0) return reps;
+    }
+    if (htmlRp && htmlRp.includes(ruc)) {
+      const reps = parsearRepresentantesRucPeru(htmlRp);
+      if (reps.length > 0) return reps;
+    }
+  }
+
+  // 2. Búsqueda por RUC en DatosPerú.
+  const htmlBuscarDp = await fetchHtmlPublico(`https://www.datosperu.org/buscador_empresas.php?buscar=${ruc}`);
+  if (htmlBuscarDp) {
+    const reEnlace = new RegExp(`href=["'](/empresa-[^"']*${ruc}\\.php)["']`, "i");
+    const m = htmlBuscarDp.match(reEnlace);
+    if (m) {
+      const htmlEmpresa = await fetchHtmlPublico(`https://www.datosperu.org${m[1]}`);
+      if (htmlEmpresa) {
+        const reps = parsearRepresentantesDatosPeru(htmlEmpresa);
+        if (reps.length > 0) return reps;
+      }
+    }
+  }
+
+  // 3. Búsqueda por RUC en RucPerú (verificando que la ficha contenga el RUC exacto).
+  const htmlBuscarRp = await fetchHtmlPublico(`https://rucperu.com/?s=${ruc}`);
+  if (htmlBuscarRp) {
+    const enlaces = [...htmlBuscarRp.matchAll(/<article[^>]*>[\s\S]*?href=["'](https:\/\/rucperu\.com\/[^"']+)["']/gi)]
+      .map((m) => m[1])
+      .slice(0, 3);
+    for (const enlace of enlaces) {
+      const htmlFicha = await fetchHtmlPublico(enlace);
+      if (htmlFicha && htmlFicha.includes(ruc)) {
+        const reps = parsearRepresentantesRucPeru(htmlFicha);
+        if (reps.length > 0) return reps;
+      }
+    }
+  }
+
+  return [];
 }
 
 async function consultarEndpointDecolecta(
@@ -224,8 +303,8 @@ async function consultarEndpointDecolecta(
 
 /**
  * Valida en SUNAT (Decolecta) que el RUC exista. Para RUC 20 intenta primero `/v1/sunat/ruc/full` y, si no
- * está disponible, usa `/v1/sunat/ruc`; si Decolecta no expone representantes legales, consulta el directorio
- * público SUNAT (DatosPerú). Si la API falla, devuelve `sin_verificar`.
+ * está disponible, usa `/v1/sunat/ruc`; si Decolecta no expone representantes legales, consulta los directorios
+ * públicos SUNAT (DatosPerú / RucPerú). Si la API falla, devuelve `sin_verificar`.
  */
 export async function consultarSunat(ruc: string, opciones: { forzarRespaldo?: boolean } = {}): Promise<ResultadoSunat> {
   const clave = process.env.DECOLECTA_API_KEY;
@@ -242,19 +321,20 @@ export async function consultarSunat(ruc: string, opciones: { forzarRespaldo?: b
     }
     if (res.ok) {
       const j = res.json;
+      const razonSocial = limpiar(j.razon_social);
       const estadoContribuyente = limpiar(j.estado);
       const condicionContribuyente = limpiar(j.condicion);
       const situacion = [estadoContribuyente, condicionContribuyente].filter(Boolean).join(" · ");
       let representantes = extraerRepresentantesDecolecta(j);
       let fuenteRepresentantes: FuenteRepresentantes = representantes.length > 0 ? "decolecta" : "no_disponible";
       if (esRuc20 && representantes.length === 0) {
-        representantes = await consultarRepresentantesSunatPublico(ruc);
+        representantes = await consultarRepresentantesSunatPublico(ruc, razonSocial);
         if (representantes.length > 0) fuenteRepresentantes = "sunat_publico";
       }
       return {
         estado: "encontrado",
         fuente: "sunat",
-        razonSocial: limpiar(j.razon_social),
+        razonSocial,
         estadoContribuyente,
         condicionContribuyente,
         situacion,
