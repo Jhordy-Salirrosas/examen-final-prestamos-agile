@@ -336,6 +336,16 @@ export async function otorgarPrestamo(sql: Q, d: DatosNuevoPrestamo, hoy: Fecha)
       await q`select id from clientes where id = ${clienteId} for update`; // serializa préstamos del mismo cliente
     }
 
+    const [reciente] = await q`
+      select id from prestamos
+      where cliente_id = ${clienteId} and capital = ${d.monto / 100} and plazo_meses = ${d.plazo} and fecha = ${d.fecha}
+        and creado_en > now() - interval '20 seconds'`;
+    if (reciente) {
+      throw new ErrorNegocio([
+        `Este préstamo ya se registró hace unos segundos (${codigoPrestamo(Number(reciente.id))}). Revise antes de volver a registrar.`,
+      ]);
+    }
+
     const previos = await cargarPrestamos(q, hoy, { clienteId });
     const errores = validarSolicitud({ monto: d.monto, plazo: d.plazo, fecha: d.fecha }, resumirCliente(previos), hoy);
     if (errores.length) throw new ErrorNegocio(errores);

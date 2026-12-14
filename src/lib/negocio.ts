@@ -137,6 +137,26 @@ export function generarCronograma(capital: Centimos, plazo: number, fecha: Fecha
 }
 
 /**
+ * Tasa de Costo Efectivo Anual (TCEA) calculada por TIR periódica sobre el cronograma real (cuotas cada 30 días,
+ * año comercial de 360 días). Sin comisiones, seguros ni gastos adicionales coincide con la TEA (30 %) salvo redondeos.
+ */
+export function calcularTcea(capital: Centimos, plan: Pick<CuotaPlan, "cuota">[], gastosPorCuota = 0): number {
+  if (capital <= 0 || plan.length === 0) return 0;
+  const flujos = plan.map((c) => c.cuota + gastosPorCuota);
+  const npv = (r: number) => flujos.reduce((acc, cf, idx) => acc + cf / Math.pow(1 + r, idx + 1), -capital);
+  let lo = 0;
+  let hi = 1;
+  while (npv(hi) > 0 && hi < 100) hi *= 2;
+  for (let iter = 0; iter < 80; iter++) {
+    const mid = (lo + hi) / 2;
+    if (npv(mid) > 0) lo = mid;
+    else hi = mid;
+  }
+  const tasaPeriodo = (lo + hi) / 2;
+  return Math.pow(1 + tasaPeriodo, 360 / DIAS_ENTRE_CUOTAS) - 1;
+}
+
+/**
  * Reproduce la historia del préstamo hasta `hoy`:
  *  - Mora de 1 % diario sobre la deuda atrasada (cuotas vencidas impagas), día a día.
  *  - Cada pago se aplica primero a la mora y luego a la cuota más antigua (el excedente adelanta las siguientes).
@@ -264,11 +284,12 @@ export function evaluarPrestamo(
     const referencia = up && up > proximaCuota.vencimiento ? up : proximaCuota.vencimiento;
     diasParaExtrajudicial = Math.max(0, DIAS_PARA_EXTRAJUDICIAL - diferenciaDias(referencia, hoy));
   }
+  const moraDetenidaActiva = Boolean(moraDetenidaHasta && (moraDetenidaHasta as Fecha) >= hoy && deudaVencida > 0);
   return {
     hoy,
     cuotas,
     estado,
-    color: colorDe(estado, cuotas, hoy, sePusoAlDia),
+    color: colorDe(estado, cuotas, hoy, sePusoAlDia, moraDetenidaActiva),
     totalPagado,
     totalRedondeo,
     moraPendiente: mora,
@@ -282,7 +303,7 @@ export function evaluarPrestamo(
     diasParaExtrajudicial,
     diasAtraso,
     proximaCuota,
-    moraDetenidaHasta: moraDetenidaHasta && (moraDetenidaHasta as Fecha) >= hoy && deudaVencida > 0 ? moraDetenidaHasta : null,
+    moraDetenidaHasta: moraDetenidaActiva ? moraDetenidaHasta : null,
     extrajudicialDesde,
     ultimoPago,
     aplicaciones,
@@ -308,13 +329,20 @@ export function redondeoEfectivo(plan: CuotaPlan[], pagos: PagoHistorico[], hoy:
 
 /**
  * Color del préstamo: rojo = moroso; amarillo = cuota que vence hoy; verde = cuota que vence en la semana actual
- * (lunes a domingo). El color cambia a negro cuando se paga: la cuota de hoy o de esta semana ya pagada, el moroso que
- * se puso al día esta semana, o el préstamo cancelado. Morado = extrajudicial.
+ * (lunes a domingo). El color cambia a negro cuando se paga o amortiza: cuota de hoy o de esta semana ya pagada,
+ * moroso que se puso al día esta semana o amortizó parcialmente (mora detenida el resto del mes), o préstamo cancelado.
+ * Morado = extrajudicial.
  */
-export function colorDe(estado: EstadoPrestamo, cuotas: Pick<CuotaEstado, "vencimiento" | "pendiente">[], hoy: Fecha, sePusoAlDia: Fecha | null = null): Color {
+export function colorDe(
+  estado: EstadoPrestamo,
+  cuotas: Pick<CuotaEstado, "vencimiento" | "pendiente">[],
+  hoy: Fecha,
+  sePusoAlDia: Fecha | null = null,
+  moraDetenidaActiva = false,
+): Color {
   if (estado === "pagado") return "negro";
   if (estado === "extrajudicial") return "morado";
-  if (estado === "moroso") return "rojo";
+  if (estado === "moroso") return moraDetenidaActiva ? "negro" : "rojo";
   const { lunes, domingo } = semanaDe(hoy);
   const hoyC = cuotas.find((c) => c.vencimiento === hoy);
   if (hoyC && hoyC.pendiente > 0) return "amarillo";
@@ -402,16 +430,20 @@ export function coincideRepresentante(
   return Boolean(rep.nombre) && mismoNombrePersona(rep.nombre, nombreReniec);
 }
 
-/** Verifica que una empresa (RUC 20) figure ACTIVO y HABIDO en SUNAT. */
+/** Verifica que un contribuyente (RUC 10 o RUC 20) figure ACTIVO y HABIDO en SUNAT (fail-closed). */
 export function validarEstadoEmpresaSunat(estado?: string, condicion?: string): string[] {
   const errores: string[] = [];
   const e = (estado ?? "").trim().toUpperCase();
   const c = (condicion ?? "").trim().toUpperCase();
-  if (e && e !== "ACTIVO") {
-    errores.push(`La empresa figura con estado "${e}" en SUNAT (solo se atienden empresas en estado ACTIVO).`);
+  if (!e) {
+    errores.push("SUNAT no devolvió el estado del contribuyente (solo se atienden contribuyentes en estado ACTIVO).");
+  } else if (e !== "ACTIVO") {
+    errores.push(`El contribuyente figura con estado "${e}" en SUNAT (solo se atienden contribuyentes en estado ACTIVO).`);
   }
-  if (c && c !== "HABIDO") {
-    errores.push(`La empresa figura con condición "${c}" en SUNAT (solo se atienden empresas en condición HABIDO).`);
+  if (!c) {
+    errores.push("SUNAT no devolvió la condición del contribuyente (solo se atienden contribuyentes en condición HABIDO).");
+  } else if (c !== "HABIDO") {
+    errores.push(`El contribuyente figura con condición "${c}" en SUNAT (solo se atienden contribuyentes en condición HABIDO).`);
   }
   return errores;
 }
@@ -478,7 +510,9 @@ export function verificarIdentidad(persona: PersonaReniec | null, hoy: Fecha): s
   if (persona.fecha_caducidad && persona.fecha_caducidad < hoy)
     errores.push(`El DNI está CADUCADO (venció el ${persona.fecha_caducidad.split("-").reverse().join("/")}).`);
   if (!persona.fecha_nacimiento) errores.push("Ingrese la fecha de nacimiento que figura en el DNI.");
-  else {
+  else if (persona.fecha_nacimiento > hoy) {
+    errores.push("La fecha de nacimiento no puede ser posterior a la fecha actual.");
+  } else {
     const e = edad(persona.fecha_nacimiento, hoy);
     if (e < EDAD_MIN) errores.push(`Menor de edad: ${e} años (se presta desde los ${EDAD_MIN} años).`);
     if (!persona.fecha_caducidad && e < EDAD_DNI_NO_CADUCA)

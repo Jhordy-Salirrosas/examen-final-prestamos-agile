@@ -96,6 +96,8 @@ export async function cambiarFecha(formData: FormData) {
 
 /** Filtro de agencia del gerente: se guarda para que sea el mismo en todas sus pantallas. */
 export async function fijarAgencia(formData: FormData) {
+  const s = await leerSesion();
+  if (!s || s.usuario.rol !== "gerente") redirect("/login");
   const v = String(formData.get("agencia") ?? "");
   const c = await cookies();
   if (v) c.set(COOKIE_AGENCIA, v, { path: "/", maxAge: UN_ANIO });
@@ -225,24 +227,32 @@ export async function consultarDni(
     if ("error" in v) return { ok: false, errores: [v.error] };
     if (v.tipo === "10") {
       if (tipo === "RUC20") return { ok: false, errores: ["El número ingresado corresponde a un RUC 10 (persona natural), no a un RUC 20 (empresa)."] };
-      // RUC 10 = persona natural: se valida en SUNAT y se extrae el DNI (8 dígitos centrales), que identifica al cliente.
+      // RUC 10 = persona natural: se valida en SUNAT (fail-closed, solo ACTIVO + HABIDO) y se extrae el DNI (8 dígitos centrales).
       const sunat = await consultarSunat(documento, { forzarRespaldo });
       if (sunat.estado === "no_encontrado") return { ok: false, errores: [`El RUC ${documento} no figura en SUNAT.`] };
+      if (sunat.estado === "sin_verificar") {
+        return {
+          ok: false,
+          ruc: { numero: documento, tipo: "10", dni: v.dni, verificadoSunat: false, aviso: sunat.aviso },
+          errores: [
+            `No se pudo verificar el RUC ${documento} en SUNAT en línea (${sunat.aviso}). Por seguridad no se otorga préstamo con RUC sin validar estado ACTIVO y condición HABIDO.`,
+          ],
+        };
+      }
       dni = v.dni;
-      ruc = sunat.estado === "encontrado"
-        ? {
-            numero: documento,
-            tipo: "10",
-            dni,
-            verificadoSunat: true,
-            razonSocial: sunat.razonSocial,
-            estadoContribuyente: sunat.estadoContribuyente,
-            condicionContribuyente: sunat.condicionContribuyente,
-            situacion: sunat.situacion,
-            endpoint: sunat.endpoint,
-            camposApi: sunat.camposApi,
-          }
-        : { numero: documento, tipo: "10", dni, verificadoSunat: false, aviso: sunat.aviso };
+      ruc = {
+        numero: documento,
+        tipo: "10",
+        dni,
+        verificadoSunat: true,
+        razonSocial: sunat.razonSocial,
+        estadoContribuyente: sunat.estadoContribuyente,
+        condicionContribuyente: sunat.condicionContribuyente,
+        situacion: sunat.situacion,
+        endpoint: sunat.endpoint,
+        camposApi: sunat.camposApi,
+      };
+      erroresPrevios.push(...validarEstadoEmpresaSunat(sunat.estadoContribuyente, sunat.condicionContribuyente));
     } else {
       // RUC 20 = empresa: requiere validar empresa en SUNAT, propietario/representante legal y coincidencia con su DNI en RENIEC.
       if (!DNI_VALIDO.test(dniRepresentante)) {
@@ -597,8 +607,9 @@ export async function agregarPersonaPadron(_: EstadoFormulario, formData: FormDa
   if (!DNI_VALIDO.test(dni)) return { errores: ["El DNI debe tener 8 dígitos."] };
   if (!g("nombres") || !g("apellido_paterno") || !g("apellido_materno"))
     return { errores: ["Complete nombres y ambos apellidos tal como figuran en el DNI."] };
-  const nac = leerFecha(formData.get("fecha_nacimiento"));
+  const nac = leerFechaNacimiento(formData.get("fecha_nacimiento"));
   if (!nac) return { errores: ["Ingrese la fecha de nacimiento (dd/mm/aaaa)."] };
+  if (nac > s.hoy) return { errores: ["La fecha de nacimiento no puede ser posterior a la fecha actual."] };
   const cadTxt = String(formData.get("fecha_caducidad") ?? "").trim();
   const cad = cadTxt ? leerFecha(cadTxt) : null;
   if (cadTxt && !cad) return { errores: ["Fecha de caducidad inválida (dd/mm/aaaa)."] };

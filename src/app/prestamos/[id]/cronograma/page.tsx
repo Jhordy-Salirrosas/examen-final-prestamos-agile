@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatoFecha, formatoFechaLarga } from "@/lib/fechas";
-import { soles, TASA_PERIODO, describirCuotas } from "@/lib/negocio";
+import { calcularTcea, soles, TASA_PERIODO, describirCuotas } from "@/lib/negocio";
 import { cargarPrestamos } from "@/lib/repositorio";
 import { sesionLectura } from "@/lib/sesion";
 import BotonImprimir from "../../../componentes/BotonImprimir";
@@ -62,7 +62,7 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
           <dt>Fecha del préstamo</dt><dd>{formatoFechaLarga(p.fecha)}</dd>
           <dt>Monto prestado</dt><dd>{soles(p.capital)}</dd>
           <dt>Plazo</dt><dd>{p.plazo} cuota(s) cada 30 días</dd>
-          <dt>Tasa</dt><dd>TEA 30 % · tasa efectiva cada 30 días {(TASA_PERIODO * 100).toFixed(4)} %</dd>
+          <dt>Tasa</dt><dd>TEA 30 % · TCEA {(calcularTcea(p.capital, p.plan) * 100).toFixed(2)} % (sin comisiones ni seguros) · tasa efectiva cada 30 días {(TASA_PERIODO * 100).toFixed(4)} %</dd>
           <dt>Total a pagar</dt><dd>{soles(total)} (intereses {soles(intereses)})</dd>
         </dl>
         <div className="tabla-scroll">

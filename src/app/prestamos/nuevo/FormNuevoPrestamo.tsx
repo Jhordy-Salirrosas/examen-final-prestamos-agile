@@ -8,6 +8,7 @@ import { formatoFecha } from "@/lib/fechas";
 import CampoFecha from "../../componentes/CampoFecha";
 import {
   aCentimos,
+  calcularTcea,
   describirCuotas,
   edad,
   EDAD_DNI_NO_CADUCA,
@@ -385,12 +386,13 @@ export default function FormNuevoPrestamo({
             </div>
           </div>
           <p className="muted">
-            TEA 30 % → tasa efectiva de 30 días: <b>{(TASA_PERIODO * 100).toFixed(4)} %</b>. Cuota fija (método francés).
+            TEA 30 % → tasa efectiva de 30 días: <b>{(TASA_PERIODO * 100).toFixed(4)} %</b>. Cuota fija (método francés). Sin comisiones ni seguros.
           </p>
           {plan && (
             <div className="alerta info">
               <b>{describirCuotas(plan)}</b> · Total a pagar{" "}
-              <b>{soles(plan.reduce((s, c) => s + c.cuota, 0))}</b> · Intereses {soles(plan.reduce((s, c) => s + c.interes, 0))}
+              <b>{soles(plan.reduce((s, c) => s + c.cuota, 0))}</b> · Intereses {soles(plan.reduce((s, c) => s + c.interes, 0))}{" "}
+              · TCEA <b>{(calcularTcea(aCentimos(monto), plan) * 100).toFixed(2)} %</b>
             </div>
           )}
           {claveEnviada === claveActual && <Errores errores={estado.errores} />}

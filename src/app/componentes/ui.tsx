@@ -10,7 +10,7 @@ export function Leyenda() {
       <span><i className="muestra m-rojo" />Moroso (cuota vencida sin pagar)</span>
       <span><i className="muestra m-amarillo" />Vence hoy</span>
       <span><i className="muestra m-verde" />Vence esta semana (lunes a domingo)</span>
-      <span><i className="muestra m-negro" />Pagado (cuota de hoy o de la semana, o préstamo cancelado)</span>
+      <span><i className="muestra m-negro" />Pagado / amortizado (cuota de hoy o de la semana, amortización parcial del mes o préstamo cancelado)</span>
       <span><i className="muestra m-morado" />Extrajudicial (firma de abogados)</span>
       <span><i className="muestra m-ninguno" />Vigente al día</span>
     </div>
@@ -40,7 +40,7 @@ export const AVISO_EXTRAJUDICIAL_DIAS = 30;
 
 /** Estado + aviso de vencimiento + cuenta regresiva a cobranza extrajudicial. */
 export function Badges({ ev }: { ev: Evaluacion }) {
-  const aviso = ev.color === "amarillo" || ev.color === "verde" || (ev.color === "negro" && ev.estado !== "pagado") ? ev.color : "ninguno";
+  const aviso = ev.color === "amarillo" || ev.color === "verde" || (ev.color === "negro" && ev.estado === "vigente") ? ev.color : "ninguno";
   return (
     <span className="badges">
       <Estado estado={ev.estado} />

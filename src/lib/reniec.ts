@@ -322,6 +322,13 @@ export async function consultarSunat(ruc: string, opciones: { forzarRespaldo?: b
     if (res.ok) {
       const j = res.json;
       const razonSocial = limpiar(j.razon_social);
+      if (!razonSocial) {
+        return {
+          estado: "sin_verificar",
+          fuente: "verificador",
+          aviso: "La API SUNAT devolvió una respuesta incompleta (sin razón social).",
+        };
+      }
       const estadoContribuyente = limpiar(j.estado);
       const condicionContribuyente = limpiar(j.condicion);
       const situacion = [estadoContribuyente, condicionContribuyente].filter(Boolean).join(" · ");
