@@ -166,7 +166,7 @@ export default async function DetallePrestamo({
               <FormPago
                 prestamoId={p.id}
                 plan={p.plan}
-                pagos={p.pagos.map((x) => ({ id: x.id, fecha: x.fecha, monto: x.monto }))}
+                pagos={p.pagos.map((x) => ({ id: x.id, fecha: x.fecha, monto: x.monto, redondeo: x.redondeo }))}
                 hoy={s.hoy}
                 agenciaCobra={s.cajaAbierta && s.usuario.agencia_id ? { id: s.usuario.agencia_id, nombre: s.usuario.agencia ?? "" } : null}
                 agenciaPrestamo={p.agencia}
