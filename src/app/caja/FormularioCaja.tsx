@@ -3,11 +3,11 @@
 import { useActionState, useState } from "react";
 import { abrirCajaAccion, cerrarCajaAccion, remesaAccion } from "../acciones";
 import { Errores } from "../componentes/ui";
-import { useEnvioUnico } from "../componentes/envioUnico";
+import { conRed, useEnvioUnico } from "../componentes/envioUnico";
 import { desglosarDenominaciones, soles } from "@/lib/negocio";
 
 export function FormApertura({ sugerido, responsable }: { sugerido: { codigo: string; precinto: string; monto: number }; responsable: string }) {
-  const [estado, accion, enviando] = useActionState(abrirCajaAccion, { errores: [] });
+  const [estado, accion, enviando] = useActionState(conRed(abrirCajaAccion), { errores: [] });
   const [codigo, setCodigo] = useState("");
   const [saldo, setSaldo] = useState("");
   return (
@@ -43,13 +43,13 @@ export function FormApertura({ sugerido, responsable }: { sugerido: { codigo: st
 }
 
 export function FormRemesa() {
-  const [estado, accion, enviando] = useActionState(remesaAccion, { errores: [] });
-  const envioUnico = useEnvioUnico(enviando);
+  const [estado, accion, enviando] = useActionState(conRed(remesaAccion), { errores: [] });
+  const envioUnico = useEnvioUnico(enviando, estado, accion);
   const [tipo, setTipo] = useState("remesa_ingreso");
   const [codigo, setCodigo] = useState("");
   const [monto, setMonto] = useState("");
   return (
-    <form action={accion} onSubmit={envioUnico}>
+    <form onSubmit={envioUnico}>
       <div className="fila">
         <div className="campo">
           <label htmlFor="tipo-remesa">Tipo</label>
@@ -75,8 +75,8 @@ export function FormRemesa() {
 }
 
 export function FormCierre({ cajaId, esperado, denominaciones, simulada = false, digitales = 0 }: { cajaId: number; esperado: number; denominaciones: number[]; simulada?: boolean; digitales?: number }) {
-  const [estado, accion, enviando] = useActionState(cerrarCajaAccion, { errores: [] });
-  const envioUnico = useEnvioUnico(enviando);
+  const [estado, accion, enviando] = useActionState(conRed(cerrarCajaAccion), { errores: [] });
+  const envioUnico = useEnvioUnico(enviando, estado, accion);
   const [cant, setCant] = useState<Record<string, string>>({});
   const [obs, setObs] = useState("");
   const declarado = denominaciones.reduce((t, v) => t + (Number(cant[v]) || 0) * Math.round(v * 100), 0);

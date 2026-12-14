@@ -1,6 +1,6 @@
 "use client";
 
-import { useEnvioUnico } from "../../componentes/envioUnico";
+import { conRed, useEnvioUnico } from "../../componentes/envioUnico";
 import { useActionState, useMemo, useState, useTransition } from "react";
 import { consultarDni, crearPrestamo, type ConsultaDni } from "../../acciones";
 import { Errores } from "../../componentes/ui";
@@ -37,8 +37,8 @@ export default function FormNuevoPrestamo({
   agencia: string;
   efectivoCaja: number;
 }) {
-  const [estado, accion, enviando] = useActionState(crearPrestamo, { errores: [] });
-  const envioUnico = useEnvioUnico(enviando);
+  const [estado, accion, enviando] = useActionState(conRed(crearPrestamo), { errores: [] });
+  const envioUnico = useEnvioUnico(enviando, estado, accion);
   const [dniEnviado, setDniEnviado] = useState<string | null>(null);
   const [tipo, setTipo] = useState("DNI");
   const [dni, setDni] = useState("");
@@ -85,7 +85,7 @@ export default function FormNuevoPrestamo({
   }
 
   return (
-    <form action={accion} onSubmit={(e) => { if (envioUnico(e)) setDniEnviado(dni); }}>
+    <form onSubmit={(e) => { if (envioUnico(e)) setDniEnviado(dni); }}>
       <div className="grid2">
         <div className="panel">
           <h2>1. Identificación del cliente</h2>

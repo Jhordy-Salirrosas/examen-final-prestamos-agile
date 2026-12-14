@@ -31,7 +31,7 @@ export default async function Cronograma({ params }: { params: Promise<{ id: str
             </div>
           </div>
           <div className="derecha">
-            <b>CRONOGRAMA DE PAGOS</b>
+            <b>CRONOGRAMA INICIAL DE PAGOS</b>
             <div>Préstamo {p.codigo}</div>
           </div>
         </header>

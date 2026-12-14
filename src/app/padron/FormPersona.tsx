@@ -1,12 +1,13 @@
 "use client";
 
+import { conRed } from "../componentes/envioUnico";
 import { useActionState } from "react";
 import { agregarPersonaPadron } from "../acciones";
 import { Errores } from "../componentes/ui";
 import CampoFecha from "../componentes/CampoFecha";
 
 export default function FormPersona() {
-  const [estado, accion, enviando] = useActionState(agregarPersonaPadron, { errores: [] });
+  const [estado, accion, enviando] = useActionState(conRed(agregarPersonaPadron), { errores: [] });
   return (
     <form action={accion}>
       <div className="fila">

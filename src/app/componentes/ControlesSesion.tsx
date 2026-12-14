@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { useFormStatus } from "react-dom";
 import { cambiarFecha } from "../acciones";
 import CampoFecha from "./CampoFecha";
 import { formatoFecha } from "@/lib/fechas";
@@ -32,6 +33,16 @@ export function SelectorFecha({ hoy, hoyReal, cajaAbierta = false }: { hoy: stri
         }
       }}
     >
+      <Controles hoy={hoy} enviar={() => form.current?.requestSubmit()} />
+    </form>
+  );
+}
+
+/** Mientras el servidor aplica la fecha, campo y botones quedan deshabilitados (evita saltos dobles). */
+function Controles({ hoy, enviar }: { hoy: string; enviar: () => void }) {
+  const { pending } = useFormStatus();
+  return (
+    <fieldset disabled={pending} aria-busy={pending} className="reloj-controles">
       <div>
         <label htmlFor="sel-fecha">Fecha actual (simulable)</label>
         <CampoFecha
@@ -39,7 +50,7 @@ export function SelectorFecha({ hoy, hoyReal, cajaAbierta = false }: { hoy: stri
           id="sel-fecha"
           name="fecha"
           valor={hoy}
-          onCambio={(iso) => iso && iso !== hoy && form.current?.requestSubmit()}
+          onCambio={(iso) => { if (iso && iso !== hoy) enviar(); }}
         />
       </div>
       <button name="accion" value="-30" title="Retroceder 30 días">−30 d</button>
@@ -49,6 +60,7 @@ export function SelectorFecha({ hoy, hoyReal, cajaAbierta = false }: { hoy: stri
       <button name="accion" value="+7" title="Avanzar una semana">+7 d</button>
       <button name="accion" value="+30" title="Avanzar 30 días">+30 d</button>
       <button name="accion" value="real" title="Volver a la fecha real">Hoy real</button>
-    </form>
+      {pending && <span className="mini">Cambiando fecha…</span>}
+    </fieldset>
   );
 }

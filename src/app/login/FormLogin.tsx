@@ -1,5 +1,6 @@
 "use client";
 
+import { conRed } from "../componentes/envioUnico";
 import { useActionState, useState } from "react";
 import { iniciarSesion } from "../acciones";
 import { Errores } from "../componentes/ui";
@@ -7,7 +8,7 @@ import { Errores } from "../componentes/ui";
 interface Cuenta { usuario: string; clave: string; rol: string; agencia: string | null }
 
 export default function FormLogin({ cuentas }: { cuentas: Cuenta[] }) {
-  const [estado, accion, enviando] = useActionState(iniciarSesion, { errores: [] });
+  const [estado, accion, enviando] = useActionState(conRed(iniciarSesion), { errores: [] });
   const [usuario, setUsuario] = useState("");
   const [clave, setClave] = useState("");
   return (

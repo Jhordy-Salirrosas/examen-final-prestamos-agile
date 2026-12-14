@@ -3,7 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
-import { useEnvioUnico } from "../../componentes/envioUnico";
+import { conRed, useEnvioUnico } from "../../componentes/envioUnico";
 import { formatoFecha } from "@/lib/fechas";
 import { aCentimos, decimalesDe, efectivoRedondeado, evaluarPrestamo, redondeoEfectivo, soles, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
 
@@ -17,8 +17,8 @@ export default function FormPago(props: {
   agenciaPrestamo: string;
 }) {
   const { prestamoId, plan, pagos, hoy, agenciaCobra, agenciaPrestamo } = props;
-  const [estado, accion, enviando] = useActionState(pagar, { errores: [] });
-  const envioUnico = useEnvioUnico(enviando);
+  const [estado, accion, enviando] = useActionState(conRed(pagar), { errores: [] });
+  const envioUnico = useEnvioUnico(enviando, estado, accion);
   const [monto, setMonto] = useState("");
   const [medio, setMedio] = useState<MedioPago>("efectivo");
   // Atajo elegido: al cambiar el medio se recalcula su monto (efectivo redondea a S/ 0.10; Yape/transferencia van exactos).
@@ -59,7 +59,7 @@ export default function FormPago(props: {
   const maxEfectivo = (efectivoRedondeado(ev.totalCancelar) / 100).toFixed(1);
 
   return (
-    <form action={accion} onSubmit={(e) => { if (envioUnico(e)) setMontoEnviado(monto); }}>
+    <form onSubmit={(e) => { if (envioUnico(e)) setMontoEnviado(monto); }}>
       <input type="hidden" name="prestamo" value={prestamoId} />
       <p className="muted" style={{ marginTop: 0 }}>
         El pago se aplica a la cuota vencida más antigua y luego a las siguientes; el excedente adelanta cuotas
