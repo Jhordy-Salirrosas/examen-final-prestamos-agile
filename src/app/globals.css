@@ -322,6 +322,8 @@ th.col-cliente { min-width: 220px; }
   .app { display: block; }
   body { background: #fff; }
   main { padding: 0; max-width: none; }
+  .tabla-marco, .tabla-scroll { overflow: visible !important; max-height: none !important; }
+  table { font-size: 11px; }
   .panel, .kpi { box-shadow: none; break-inside: avoid; }
   .documento { border: 0; padding: 0; max-width: none; box-shadow: none; }
   .recibo { box-shadow: none; border: 1px solid #999; }

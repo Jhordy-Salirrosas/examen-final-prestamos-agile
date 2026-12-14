@@ -246,6 +246,7 @@ export async function registrarRemesa(
     await exigirCajaAbierta(q, d.cajaId, d.agenciaId, d.hoy);
     const codigo = d.codigo.trim().toUpperCase();
     if (!CODIGO_REMESA.test(codigo)) throw new ErrorNegocio(["Ingrese el código de la remesa (letras, números y guiones)."]);
+    if (Number.isNaN(d.monto)) throw new ErrorNegocio(["Monto de la remesa no válido: use un número positivo con máximo 2 decimales (S/ 0.01)."]);
     if (!(d.monto > 0)) throw new ErrorNegocio(["El monto de la remesa debe ser mayor a cero."]);
     const [dup] = await q`select 1 from caja_movimientos where caja_id = ${d.cajaId} and referencia = ${codigo}`;
     if (dup) throw new ErrorNegocio([`La remesa ${codigo} ya fue registrada en esta caja.`]);
