@@ -138,7 +138,9 @@ export async function crearPreferencia(d: {
   const [{ sandbox, motivo, alertas }, pkOk] = await Promise.all([detectarSandbox(), publicKeyCoincide(p.id!)]);
   if (pkOk === false)
     throw new ErrorNegocio(["Configuración de Mercado Pago inválida: la Public Key (NEXT_PUBLIC_MP_PUBLIC_KEY) no es de la misma cuenta/aplicación que el Access Token (MP_ACCESS_TOKEN). Copie ambas de la misma aplicación y haga Redeploy."]);
-  const initPoint = sandbox ? p.sandbox_init_point ?? p.init_point : p.init_point;
+  // Siempre init_point: con credenciales de prueba de la aplicación Mercado Pago procesa ahí el pago de prueba;
+  // sandbox_init_point falla con "service_error" en Checkout Pro actual. «sandbox» solo cambia los avisos.
+  const initPoint = p.init_point ?? p.sandbox_init_point;
   return { id: p.id!, initPoint, sandbox, modo: motivo, publicKeyCoincide: pkOk, alertasCuenta: alertas ?? [] };
 }
 
