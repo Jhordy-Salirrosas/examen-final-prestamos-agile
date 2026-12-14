@@ -55,3 +55,29 @@ describe("boleta de venta electrónica SUNAT", () => {
     expect(cadena).toBe("20612345679|03|B001|00000001|18.00|118.00|2026-12-14|1|45678912|abc123=|");
   });
 });
+
+describe("boleta: IGV solo sobre el interés (el capital no es venta)", () => {
+  it("cuota completa: interés gravado con IGV incluido, capital no afecto, total = lo cobrado", async () => {
+    const { desglosarPago } = await import("@/lib/boleta");
+    const d = desglosarPago([{ numero: 1, monto: 50000 }], new Map([[1, 11800]]), new Map(), 0, false);
+    expect(d.lineas).toEqual([{ numero: 1, interes: 11800, capital: 38200 }]);
+    expect(d.inafecta).toBe(38200);
+    expect(d.gravada).toBe(10000);
+    expect(d.igv).toBe(1800);
+    expect(d.total).toBe(50000);
+  });
+  it("pagos parciales: el primero cubre el interés; el segundo ya es solo capital", async () => {
+    const { desglosarPago } = await import("@/lib/boleta");
+    const i = new Map([[1, 11800]]);
+    expect(desglosarPago([{ numero: 1, monto: 10000 }], i, new Map(), 0, false).lineas[0]).toEqual({ numero: 1, interes: 10000, capital: 0 });
+    expect(desglosarPago([{ numero: 1, monto: 20000 }], i, new Map([[1, 10000]]), 0, false).lineas[0]).toEqual({ numero: 1, interes: 1800, capital: 18200 });
+  });
+  it("redondeo en efectivo se descuenta del capital; empresa supervisada por la SBS: interés exonerado", async () => {
+    const { desglosarPago } = await import("@/lib/boleta");
+    const r = desglosarPago([{ numero: 1, monto: 50005 }], new Map([[1, 11800]]), new Map(), 5, false);
+    expect(r.total).toBe(50000);
+    expect(r.inafecta).toBe(38200);
+    const ex = desglosarPago([{ numero: 1, monto: 50000 }], new Map([[1, 11800]]), new Map(), 0, true);
+    expect([ex.exonerada, ex.gravada, ex.igv, ex.total]).toEqual([11800, 0, 0, 50000]);
+  });
+});

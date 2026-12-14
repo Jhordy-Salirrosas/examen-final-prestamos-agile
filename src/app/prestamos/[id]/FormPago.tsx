@@ -6,7 +6,8 @@ import { pagar } from "../../acciones";
 import { Errores } from "../../componentes/ui";
 import { conRed, useEnvioUnico } from "../../componentes/envioUnico";
 import { formatoFecha } from "@/lib/fechas";
-import { aCentimos, decimalesDe, efectivoRedondeado, evaluarPrestamo, redondeoEfectivo, soles, validarNroOperacion, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
+import type { CuentaEmpresa } from "@/lib/cuentaEmpresa";
+import { BANCOS_ORIGEN, aCentimos, decimalesDe, efectivoRedondeado, evaluarPrestamo, redondeoEfectivo, soles, validarNroOperacion, validarPago, validarTextoMonto, type CuotaPlan, type MedioPago, type PagoHistorico } from "@/lib/negocio";
 
 export default function FormPago(props: {
   prestamoId: number;
@@ -16,8 +17,9 @@ export default function FormPago(props: {
   /** Agencia de la sesión del asesor (su caja abierta): es la única que puede cobrar. */
   agenciaCobra: { id: number; nombre: string } | null;
   agenciaPrestamo: string;
+  cuenta: CuentaEmpresa;
 }) {
-  const { prestamoId, plan, pagos, hoy, agenciaCobra, agenciaPrestamo } = props;
+  const { prestamoId, plan, pagos, hoy, agenciaCobra, agenciaPrestamo, cuenta } = props;
   const [estado, accion, enviando] = useActionState(conRed(pagar), { errores: [] });
   const envioUnico = useEnvioUnico(enviando, estado, accion);
   const [monto, setMonto] = useState("");
@@ -26,6 +28,7 @@ export default function FormPago(props: {
   const [atajoElegido, setAtajoElegido] = useState<string | null>(null);
   const [montoEnviado, setMontoEnviado] = useState<string | null>(null);
   const [nroOp, setNroOp] = useState("");
+  const [bancoOrigen, setBancoOrigen] = useState("");
   const ev = useMemo(() => evaluarPrestamo(plan, pagos, hoy), [plan, pagos, hoy]);
   const montoVacio = monto.trim() === "";
   const centimos = montoVacio ? 0 : aCentimos(monto);
@@ -56,8 +59,10 @@ export default function FormPago(props: {
 
   const esEfectivo = medio === "efectivo";
   const esYape = medio === "yape";
-  const registroDirecto = esEfectivo || esYape;
-  const errOp = esYape && nroOp.trim() ? validarNroOperacion("yape", nroOp) : [];
+  const esTransf = medio === "transferencia";
+  const registroDirecto = esEfectivo || esYape || esTransf;
+  const errOp = (esYape || esTransf) && nroOp.trim() ? validarNroOperacion(medio, nroOp) : [];
+  const faltaOperacion = (esYape || esTransf) && (!nroOp.trim() || errOp.length > 0 || (esTransf && !bancoOrigen));
   // En efectivo los atajos se redondean hacia abajo a S/ 0.10: los céntimos sueltos se condonan al registrar.
   const valorAtajo = (v: number) => (esEfectivo ? efectivoRedondeado(v) : v);
   const maxDeuda = (ev.totalCancelar / 100).toFixed(2);
@@ -115,13 +120,15 @@ export default function FormPago(props: {
               ? "Efectivo: 1 decimal (múltiplos de S/ 0.10); céntimos sueltos de la cuota se redondean a favor del cliente."
               : esYape
                 ? "Yape: 2 decimales (S/ 0.01); el cliente yapea este monto exacto al QR de la empresa."
+                : esTransf
+                ? "Transferencia: 2 decimales (S/ 0.01); el cliente transfiere este monto exacto a la cuenta de la empresa."
                 : "Mercado Pago: 2 decimales (S/ 0.01); el cliente paga en el checkout seguro de Mercado Pago."}
           </small>
         </div>
         <div className="campo">
           <span id="medio-etq">Medio de pago</span>
           <div className="medios" role="radiogroup" aria-labelledby="medio-etq">
-            {([["efectivo", "Efectivo"], ["yape", "Yape"], ["mercadopago", "Mercado Pago"]] as const).map(([v, t]) => (
+            {([["efectivo", "Efectivo"], ["yape", "Yape"], ["transferencia", "Transferencia"], ["mercadopago", "Mercado Pago"]] as const).map(([v, t]) => (
               <label key={v}>
                 <input
                   type="radio"
@@ -130,6 +137,7 @@ export default function FormPago(props: {
                   checked={medio === v}
                   onChange={() => {
                     setMedio(v);
+                    setNroOp("");
                     const a = atajos.find(([t]) => t === atajoElegido);
                     if (a) setMonto(v === "efectivo" ? (efectivoRedondeado(a[1]) / 100).toFixed(1) : (a[1] / 100).toFixed(2));
                     else if (v === "efectivo" && decimalesDe(monto) > 1) setMonto(monto.slice(0, monto.indexOf(".") + 2));
@@ -151,7 +159,7 @@ export default function FormPago(props: {
       <Errores errores={errores} />
       {residuo && (
         <div className="alerta warn" data-testid="aviso-residuo">
-          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En {esYape ? "Yape" : "Mercado Pago"} no hay
+          Con este monto la cuota {residuo.numero} quedaría con <b>{soles(residuo.pendiente)}</b> pendientes. En {esEfectivo ? "" : esYape ? "Yape" : esTransf ? "transferencia" : "Mercado Pago"} no hay
           redondeo: cobre el monto exacto para no emitir otro comprobante por céntimos.{" "}
           <button type="button" className="sec chico" onClick={() => setMonto(((centimos + residuo.pendiente) / 100).toFixed(2))}>
             Cobrar {soles(centimos + residuo.pendiente)}
@@ -201,9 +209,37 @@ export default function FormPago(props: {
           </div>
         </div>
       )}
+      {esTransf && !montoVacio && errores.length === 0 && (
+        <div className="transf-cobro" data-testid="transf-datos">
+          <p className="yape-monto" style={{ color: "var(--azul-2)" }}>Transfiera <b data-testid="transf-monto">{soles(centimos)}</b></p>
+          {cuenta.demo && <div className="alerta warn" style={{ margin: "0 0 8px" }}>Cuenta de demostración: configure la cuenta real de la empresa en Vercel (TRANSFERENCIA_*).</div>}
+          <div className="transf-cuenta">
+            {([["Banco", cuenta.banco], ["Titular", cuenta.titular], ["N.° de cuenta", cuenta.cuenta], ["CCI (desde otros bancos)", cuenta.cci], ["Referencia", "P-" + String(prestamoId).padStart(5, "0")]] as const).map(([k, v]) => (
+              <div key={k} className="par"><span>{k}</span><span><b>{v}</b>{" "}
+                <button type="button" className="sec chico" onClick={() => navigator.clipboard?.writeText(v.replace(/-/g, k.startsWith("N.°") || k.startsWith("CCI") ? "" : "-"))}>Copiar</button></span></div>
+            ))}
+          </div>
+          <p className="muted">Confirme solo cuando el dinero ya figure en la cuenta de la empresa: las transferencias diferidas entre bancos distintos pueden tardar horas.</p>
+          <div className="fila">
+            <div className="campo">
+              <label htmlFor="banco-origen">Banco de origen del cliente</label>
+              <select id="banco-origen" name="banco_origen" required value={bancoOrigen} onChange={(e) => setBancoOrigen(e.target.value)} data-testid="transf-banco">
+                <option value="">Seleccione…</option>
+                {BANCOS_ORIGEN.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            </div>
+            <div className="campo">
+              <label htmlFor="nro-op-transf">N.° de operación de la transferencia</label>
+              <input id="nro-op-transf" name="nro_operacion" autoComplete="off" placeholder="Ej.: 00123456" maxLength={20} required
+                value={nroOp} onChange={(e) => setNroOp(e.target.value.replace(/[^A-Za-z0-9-]/g, "").toUpperCase())} data-testid="transf-nro-operacion" />
+            </div>
+          </div>
+          <Errores errores={errOp} />
+        </div>
+      )}
       {registroDirecto ? (
-        <button type="submit" disabled={enviando || montoVacio || errores.length > 0 || (esYape && (!nroOp.trim() || errOp.length > 0))}>
-          {enviando ? "Registrando…" : esYape ? "Confirmar yapeo y emitir comprobante" : "Registrar pago y emitir comprobante"}
+        <button type="submit" disabled={enviando || montoVacio || errores.length > 0 || faltaOperacion}>
+          {enviando ? "Registrando…" : esYape ? "Confirmar yapeo y emitir comprobante" : esTransf ? "Confirmar transferencia y emitir comprobante" : "Registrar pago y emitir comprobante"}
         </button>
       ) : (
         <BotonMercadoPago prestamoId={prestamoId} monto={monto} habilitado={!montoVacio && errores.length === 0} />

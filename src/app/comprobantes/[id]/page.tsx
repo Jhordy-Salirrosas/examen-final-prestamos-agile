@@ -11,8 +11,8 @@ import {
   domicilioEstablecimiento,
   emisor,
   fechaHoraEmision,
+  desglosarPago,
   montoEnLetras,
-  separarIgv,
   serieCorrelativo,
 } from "@/lib/boleta";
 import BotonImprimir from "../../componentes/BotonImprimir";
@@ -38,7 +38,9 @@ export default async function ComprobantePago({
   const e = emisor();
   const { serie, correlativo } = serieCorrelativo(c.comprobante);
   const emision = fechaHoraEmision(c.creado_en);
-  const { gravada, igv, total } = separarIgv(c.monto);
+  // SUNAT: el capital devuelto no es venta (no afecto a IGV); solo el interés es el servicio gravado (o exonerado si es entidad SBS).
+  const dg = desglosarPago(d.cuotas, c.interesPorCuota, c.pagadoAntes, c.redondeo);
+  const { gravada, igv, total } = dg;
   const baseHash =
     e.ruc + "|03|" + serie + "|" + correlativo + "|" + c.dni + "|" +
     total + "|" + emision.fechaIso + " " + emision.hora;
@@ -50,13 +52,15 @@ export default async function ComprobantePago({
   });
   const qr = await QRCode.toDataURL(cadenaQr, { margin: 1, width: 176 });
 
-  const items = d.cuotas.map((q) => ({
-    descripcion:
-      "Cuota N.° " + q.numero + " de " + c.plazo + " — Préstamo " +
-      codigoPrestamo(c.prestamo_id) + " (venc. " + formatoFecha(q.vencimiento) + ")" +
-      (q.completa ? "" : " — pago parcial"),
-    importe: q.monto,
-  }));
+  const items = d.cuotas.flatMap((q) => {
+    const l = dg.lineas.find((x) => x.numero === q.numero)!;
+    const ref = "cuota N.° " + q.numero + " de " + c.plazo + " — Préstamo " + codigoPrestamo(c.prestamo_id) +
+      " (venc. " + formatoFecha(q.vencimiento) + ")" + (q.completa ? "" : " — pago parcial");
+    return [
+      ...(l.interes > 0 ? [{ descripcion: "Intereses compensatorios, " + ref + (dg.exonerada ? " (exonerado de IGV)" : " (gravado, IGV incluido)"), importe: l.interes }] : []),
+      ...(l.capital > 0 ? [{ descripcion: "Amortización de capital, " + ref + " (no afecto a IGV)", importe: l.capital }] : []),
+    ];
+  });
   if (items.length === 0) {
     items.push({
       descripcion: "Pago de cuota — Préstamo " + codigoPrestamo(c.prestamo_id),
@@ -110,6 +114,7 @@ export default async function ComprobantePago({
             <span>Medio de pago</span>
             <span>
               {ETIQUETA_MEDIO[c.medio] ?? c.medio}
+              {d.bancoOrigen ? " desde " + d.bancoOrigen : ""}
               {c.nro_operacion ? " · Op. " + c.nro_operacion : ""}
             </span>
           </div>
@@ -165,7 +170,9 @@ export default async function ComprobantePago({
         </table>
 
         <div className="totales">
-          <div className="par"><span>Operación gravada</span><span>{soles(gravada)}</span></div>
+          <div className="par"><span>Op. no afecta (amortización de capital)</span><span data-testid="op-inafecta">{soles(dg.inafecta)}</span></div>
+          {dg.exonerada > 0 ? <div className="par"><span>Op. exonerada (intereses)</span><span>{soles(dg.exonerada)}</span></div> : null}
+          <div className="par"><span>Op. gravada (intereses)</span><span data-testid="op-gravada">{soles(gravada)}</span></div>
           <div className="par"><span>IGV (18 %)</span><span>{soles(igv)}</span></div>
           <div className="par total">
             <span>Importe total (PEN)</span>

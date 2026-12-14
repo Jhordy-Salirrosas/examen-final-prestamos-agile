@@ -20,7 +20,7 @@ import {
   type PersonaReniec,
   type ResumenCliente,
 } from "./negocio";
-import { arqueoCaja, validarNroOperacion } from "./negocio";
+import { arqueoCaja, validarBancoOrigen, validarNroOperacion } from "./negocio";
 import { exigirCajaAbierta, insertarMovimiento, movimientosCaja } from "./caja";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -261,6 +261,7 @@ export interface DatosPago {
   monto: Centimos;
   medio: MedioPago;
   nroOperacion?: string;
+  bancoOrigen?: string; // transferencia
   usuarioId: number;
   agenciaId: number;
   cajaId: number;
@@ -296,7 +297,7 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     await exigirCajaAbierta(q, d.cajaId, d.agenciaId, hoy);
     const [bloqueo] = await q`select id from prestamos where id = ${d.prestamoId} for update`;
     if (!bloqueo) throw new ErrorNegocio(["El préstamo no existe."]);
-    const errOp = validarNroOperacion(d.medio, d.nroOperacion ?? "");
+    const errOp = [...validarNroOperacion(d.medio, d.nroOperacion ?? ""), ...validarBancoOrigen(d.medio, d.bancoOrigen ?? "")];
     if (errOp.length) throw new ErrorNegocio(errOp);
     const [reciente] = await q`
       select comprobante from pagos
@@ -313,7 +314,8 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     if (hoy < pr.fecha) throw new ErrorNegocio(["La fecha actual es anterior al desembolso del préstamo."]);
     const errores = validarPago(pr.ev, d.monto, d.medio);
     if (errores.length) throw new ErrorNegocio(errores);
-    const { ap, detalle } = calcularPago(pr.plan, historico, hoy, d.monto, d.medio);
+    const { ap, detalle: det } = calcularPago(pr.plan, historico, hoy, d.monto, d.medio);
+    const detalle = d.medio === "transferencia" ? { ...det, bancoOrigen: d.bancoOrigen } : det;
     const [{ serie }] = await q`select serie from agencias where id = ${d.agenciaId}`;
     const [{ n }] = await q`select nextval('comprobante_seq') as n`;
     const comprobante = `${serie}-${String(n).padStart(8, "0")}`;
@@ -351,8 +353,12 @@ export interface Comprobante {
     saldoDespues: Centimos;
     estadoDespues: string;
     proximaCuota: { numero: number; vencimiento: Fecha; pendiente: Centimos } | null;
+    bancoOrigen?: string; // transferencia: banco desde el que pagó el cliente
   };
   creado_en: string;
+  /** Interés de cada cuota del cronograma y lo ya aplicado a cada cuota por pagos anteriores (desglose SUNAT). */
+  interesPorCuota: Map<number, Centimos>;
+  pagadoAntes: Map<number, Centimos>;
 }
 
 export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante | null> {
@@ -369,6 +375,14 @@ export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante 
     join usuarios u on u.id = g.usuario_id
     where g.id = ${id}`;
   if (!r) return null;
+  const detalle = typeof r.detalle === "string" ? JSON.parse(r.detalle) : r.detalle;
+  const interesPorCuota = new Map<number, Centimos>();
+  for (const x of await q`select numero, interes from cuotas where prestamo_id = ${r.prestamo_id}`) interesPorCuota.set(Number(x.numero), aCentimos(x.interes));
+  const pagadoAntes = new Map<number, Centimos>();
+  for (const x of await q`select detalle from pagos where prestamo_id = ${r.prestamo_id} and id < ${r.id}`) {
+    const dt = typeof x.detalle === "string" ? JSON.parse(x.detalle) : x.detalle;
+    for (const c of dt?.cuotas ?? []) pagadoAntes.set(c.numero, (pagadoAntes.get(c.numero) ?? 0) + c.monto);
+  }
   return {
     id: Number(r.id),
     comprobante: r.comprobante,
@@ -386,8 +400,10 @@ export async function obtenerComprobante(q: Q, id: number): Promise<Comprobante 
     cliente: nombreCompleto(r as unknown as PersonaReniec),
     capital: aCentimos(r.capital),
     plazo: r.plazo_meses,
-    detalle: typeof r.detalle === "string" ? JSON.parse(r.detalle) : r.detalle,
+    detalle,
     creado_en: r.creado_en,
+    interesPorCuota,
+    pagadoAntes,
   };
 }
 

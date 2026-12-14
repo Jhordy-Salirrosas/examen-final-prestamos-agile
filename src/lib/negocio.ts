@@ -24,18 +24,28 @@ export type EstadoPrestamo = "vigente" | "moroso" | "extrajudicial" | "pagado";
 export type Color = "rojo" | "amarillo" | "verde" | "negro" | "morado" | "ninguno";
 export type MedioPago = "efectivo" | "yape" | "transferencia" | "mercadopago";
 export const MEDIOS_PAGO: MedioPago[] = ["efectivo", "yape", "transferencia", "mercadopago"];
-/** Medios que se registran directo en "Registrar pago". Yape: el cliente paga al QR de la empresa y el asesor registra
- *  el N.° de operación del yapeo. Mercado Pago se registra al volver aprobado del checkout; transferencia ya no se ofrece
- *  (se sigue leyendo en pagos antiguos). */
-export const MEDIOS_REGISTRO_DIRECTO: MedioPago[] = ["efectivo", "yape"];
+/** Medios que registra el asesor en "Registrar pago" (el cliente no entra al sistema): efectivo; Yape al QR de la empresa
+ *  y transferencia a la cuenta de la empresa, con el N.° de operación verificado. Mercado Pago se registra al volver
+ *  aprobado del checkout. */
+export const MEDIOS_REGISTRO_DIRECTO: MedioPago[] = ["efectivo", "yape", "transferencia"];
 
-/** N.° de operación de un yapeo: solo dígitos (Yape lo muestra en la constancia), de 6 a 12. */
+/** Bancos de origen de una transferencia (para conciliar con el estado de cuenta). */
+export const BANCOS_ORIGEN = ["BCP", "BBVA", "Interbank", "Scotiabank", "BanBif", "Banco de la Nación", "Caja municipal / rural", "Otro"] as const;
+
+export function validarBancoOrigen(medio: MedioPago, banco: string): string[] {
+  if (medio !== "transferencia") return [];
+  return (BANCOS_ORIGEN as readonly string[]).includes(String(banco ?? "")) ? [] : ["Seleccione el banco desde el que transfirió el cliente."];
+}
+
+/** N.° de operación: Yape solo dígitos (6 a 12); transferencia letras, números y guiones (4 a 20, cada banco lo arma distinto). */
 export function validarNroOperacion(medio: MedioPago, nro: string): string[] {
   if (medio === "efectivo") return [];
   const t = String(nro ?? "").trim();
   if (!t) return [`Ingrese el N.° de operación (${ETIQUETA_MEDIO[medio]}).`];
   if (medio === "yape" && !/^\d{6,12}$/.test(t))
     return ["El N.° de operación de Yape tiene solo números (de 6 a 12 dígitos): cópielo de la constancia del yapeo."];
+  if (medio === "transferencia" && !/^[A-Za-z0-9-]{4,20}$/.test(t))
+    return ["El N.° de operación de la transferencia tiene de 4 a 20 letras, números o guiones: cópielo de la constancia del banco."];
   return [];
 }
 /** Monto mínimo por cobro con Mercado Pago, en céntimos (S/ 1.00 por defecto; configurable con NEXT_PUBLIC_MP_MONTO_MINIMO en soles). */

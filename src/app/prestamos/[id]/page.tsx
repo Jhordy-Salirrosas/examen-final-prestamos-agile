@@ -7,6 +7,7 @@ import { cargarPrestamos, type PrestamoCompleto } from "@/lib/repositorio";
 import { sesionLectura } from "@/lib/sesion";
 import { Badges } from "../../componentes/ui";
 import FormPago from "./FormPago";
+import { cuentaEmpresa } from "@/lib/cuentaEmpresa";
 import { ETIQUETA_MEDIO } from "@/lib/negocio";
 
 const SITUACION: Record<string, string> = { pagada: "Pagada", parcial: "Pago parcial", pendiente: "Pendiente", vencida: "Vencida" };
@@ -188,6 +189,7 @@ export default async function DetallePrestamo({
                 hoy={s.hoy}
                 agenciaCobra={s.cajaAbierta && s.usuario.agencia_id ? { id: s.usuario.agencia_id, nombre: s.usuario.agencia ?? "" } : null}
                 agenciaPrestamo={p.agencia}
+                cuenta={cuentaEmpresa()}
               />
             )}
           </div>

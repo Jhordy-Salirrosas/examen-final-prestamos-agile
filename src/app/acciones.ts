@@ -289,7 +289,7 @@ export async function pagar(_: EstadoFormulario, formData: FormData): Promise<Es
   const s = await exigir("asesor", true);
   if (typeof s === "string") return { errores: [s] };
   const medio = String(formData.get("medio")) as MedioPago;
-  if (!MEDIOS_REGISTRO_DIRECTO.includes(medio)) return { errores: ["Aquí solo se registra efectivo o Yape: los pagos con Mercado Pago se registran solos al volver aprobados del checkout."] };
+  if (!MEDIOS_REGISTRO_DIRECTO.includes(medio)) return { errores: ["Aquí solo se registra efectivo, Yape o transferencia: los pagos con Mercado Pago se registran solos al volver aprobados del checkout."] };
   // La agencia que cobra es la de la caja abierta del asesor.
   // La agencia que cobra es SIEMPRE la de la sesión del asesor (su caja abierta): no se elige en el formulario.
   const agenciaId = s.caja!.agencia_id;
@@ -304,6 +304,7 @@ export async function pagar(_: EstadoFormulario, formData: FormData): Promise<Es
       monto: montoEstricto(formData.get("monto")),
       medio,
       nroOperacion: String(formData.get("nro_operacion") ?? ""),
+      bancoOrigen: String(formData.get("banco_origen") ?? ""),
       usuarioId: s.usuario.id,
       agenciaId,
       cajaId: s.caja!.id,

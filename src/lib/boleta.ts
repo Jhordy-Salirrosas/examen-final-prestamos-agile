@@ -138,3 +138,44 @@ export function cadenaQrSunat(datos: {
     datos.fechaIso, "1", datos.dniCliente, datos.hash, "",
   ].join("|");
 }
+
+/**
+ * Exoneración de IGV de los intereses: solo para empresas supervisadas por la SBS (Apéndice II de la Ley del IGV).
+ * Una S.A.C. que presta con recursos propios no lo está: sus intereses van gravados (EMISOR_SUPERVISADO_SBS=true lo cambia).
+ */
+export function interesesExonerados(): boolean {
+  return process.env.EMISOR_SUPERVISADO_SBS === "true";
+}
+
+export interface LineaPagoCuota {
+  numero: number;
+  interes: number; // céntimos (IGV incluido si es gravado)
+  capital: number; // céntimos: amortización, no es venta → no afecta a IGV
+}
+
+/**
+ * Desglose tributario de un pago de cuotas (SUNAT): la devolución del capital no es una venta y no lleva IGV;
+ * solo el interés es el servicio. Dentro de cada cuota el pago cubre primero el interés y luego el capital.
+ * `pagadoAntes` = lo ya aplicado a cada cuota por pagos anteriores. El redondeo en efectivo (descuento) se descuenta
+ * primero del capital. El total del desglose es exactamente lo cobrado.
+ */
+export function desglosarPago(
+  cuotas: { numero: number; monto: number }[],
+  interesPorCuota: Map<number, number>,
+  pagadoAntes: Map<number, number>,
+  redondeo: number,
+  exonerado = interesesExonerados(),
+) {
+  const lineas: LineaPagoCuota[] = cuotas.map((c) => {
+    const interesPendiente = Math.max(0, (interesPorCuota.get(c.numero) ?? 0) - (pagadoAntes.get(c.numero) ?? 0));
+    const interes = Math.min(c.monto, interesPendiente);
+    return { numero: c.numero, interes, capital: c.monto - interes };
+  });
+  let capital = lineas.reduce((s, l) => s + l.capital, 0);
+  let interes = lineas.reduce((s, l) => s + l.interes, 0);
+  const desdeCapital = Math.min(capital, redondeo);
+  capital -= desdeCapital;
+  interes -= Math.min(interes, redondeo - desdeCapital);
+  const { gravada, igv } = exonerado ? { gravada: 0, igv: 0 } : separarIgv(interes);
+  return { lineas, capital, interes, inafecta: capital, gravada, exonerada: exonerado ? interes : 0, igv, total: capital + interes };
+}
