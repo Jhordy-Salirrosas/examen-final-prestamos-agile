@@ -47,7 +47,7 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
         <form className="fila" role="search">
           <div className="campo">
             <label htmlFor="q">DNI, código o nombre del cliente</label>
-            <input id="q" name="q" defaultValue={q} placeholder="Ej.: 46789012, P-00011 o Torres Vega" style={{ minWidth: 300 }} autoFocus />
+            <input id="q" name="q" defaultValue={q} placeholder="Ej.: 46789012, P-00011 o Torres Vega" style={{ minWidth: 300 }} autoFocus autoComplete="off" />
           </div>
           <button type="submit">Buscar en todas las agencias</button>
           {q && <Link href="/consulta" className="boton sec">Limpiar</Link>}
@@ -62,7 +62,7 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
               </div>
             )}
             <div style={{ margin: "14px 0 10px" }}><Leyenda /></div>
-            <TablaPrestamos lista={lista} hoy={s.hoy} />
+            <TablaPrestamos lista={lista} hoy={s.hoy} agenciaPropia={s.usuario.agencia_id} />
             <p className="muted" style={{ marginBottom: 0, fontSize: 13 }}>{lista.length} resultado(s).</p>
 
             {pagosInteragencia.length > 0 && (

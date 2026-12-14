@@ -41,7 +41,7 @@ export function calcularKpis(prestamos: PrestamoEvaluado[], pagos: PagoAgencia[]
   const ps = agencia === null ? prestamos : prestamos.filter((p) => p.agenciaId === agencia);
   const pg = pagos.filter((g) => g.fecha <= hoy && mismoMes(g.fecha, hoy) && (agencia === null || g.agencia_id === agencia));
   const morosos = ps.filter((p) => p.ev.estado === "moroso");
-  const hoyL = ps.filter((p) => p.ev.color === "amarillo");
+  const hoyL = ps.filter((p) => activo(p) && cuotaDeHoy(p.ev) > 0);
   const semana = ps.filter((p) => p.ev.color === "verde");
   const extra = ps.filter((p) => p.ev.estado === "extrajudicial");
   return {

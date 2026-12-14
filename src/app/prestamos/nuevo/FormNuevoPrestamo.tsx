@@ -173,7 +173,7 @@ export default function FormNuevoPrestamo({
               {avisosDni.length > 0 && <Errores errores={avisosDni} />}
               {consulta.cliente && (
                 <div className="alerta info">
-                  Situación del cliente: <b>{ESTADO_CLIENTE[consulta.cliente.estado]}</b> · Capital vigente:{" "}
+                  Situación del cliente: <b>{ESTADO_CLIENTE[consulta.cliente.estado]}</b> · Capital prestado vigente:{" "}
                   <b>{soles(consulta.cliente.capitalVigente)}</b> · Cupo disponible: <b>{soles(consulta.cliente.cupoDisponible)}</b>
                   {consulta.cliente.prestamos.length > 0 && (
                     <ul>

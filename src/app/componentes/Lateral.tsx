@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { cerrarSesion } from "../acciones";
 
 const ICONOS: Record<string, React.ReactNode> = {
   inicio: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
@@ -68,6 +69,9 @@ export default function Lateral({
       <div className="usuario">
         <b>{usuario}</b>
         {agencia ? `Asesor de venta · Agencia ${agencia}` : "Gerente · todas las agencias"}
+        <form action={cerrarSesion} style={{ marginTop: 8 }}>
+          <button type="submit" className="sec chico salir" data-testid="cerrar-sesion">Cerrar sesión</button>
+        </form>
       </div>
     </aside>
   );

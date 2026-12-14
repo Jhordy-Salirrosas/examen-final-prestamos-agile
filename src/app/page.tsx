@@ -1,4 +1,5 @@
 import Link from "next/link";
+import SelectAutoEnvio from "./componentes/SelectAutoEnvio";
 import { db } from "@/lib/db";
 import { diferenciaDias, finDeMes, formatoFecha, inicioDeMes, nombreMes, sumarDias } from "@/lib/fechas";
 import { soles, visibleEnVistaInicial, type EstadoPrestamo } from "@/lib/negocio";
@@ -153,17 +154,16 @@ export default async function Inicio({ searchParams }: { searchParams: Params })
         <form className="fila" role="search">
           <div className="campo">
             <label htmlFor="q">Buscar cliente, DNI o código</label>
-            <input id="q" name="q" defaultValue={q} placeholder="Ej.: Quispe, 40523187, P-00003" style={{ minWidth: 280 }} />
+            <input id="q" name="q" defaultValue={q} placeholder="Ej.: Quispe, 40523187, P-00003" style={{ minWidth: 280 }} autoComplete="off" />
           </div>
           <div className="campo">
             <label htmlFor="estado">Estado</label>
-            <select id="estado" name="estado" defaultValue={estado}>
-              <option value="">Todos</option>
-              <option value="vigente">Vigente</option>
-              <option value="moroso">Moroso</option>
-              <option value="pagado">Pagado</option>
-              <option value="extrajudicial">Judicial</option>
-            </select>
+            <SelectAutoEnvio
+              id="estado"
+              name="estado"
+              defaultValue={estado}
+              opciones={[["", "Todos"], ["vigente", "Vigente"], ["moroso", "Moroso"], ["pagado", "Pagado"], ["extrajudicial", "Extrajudicial"]]}
+            />
           </div>
           <button type="submit">Buscar</button>
           {buscando && <Link href="/" className="boton sec">Volver a la vista inicial</Link>}

@@ -4,7 +4,6 @@ import { leerSesion } from "@/lib/sesion";
 import { formatoFecha, formatoFechaLarga } from "@/lib/fechas";
 import { SelectorFecha } from "./componentes/ControlesSesion";
 import Lateral from "./componentes/Lateral";
-import { cerrarSesion } from "./acciones";
 
 export const metadata: Metadata = {
   title: "Préstamos Costa Norte",
@@ -45,9 +44,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </div>
               <div className="controles-sesion">
                 <SelectorFecha hoy={s.hoy} />
-                <form action={cerrarSesion}>
-                  <button type="submit" className="sec">Cerrar sesión</button>
-                </form>
               </div>
             </header>
             <div className={`aviso-fecha ${s.simulada ? "" : "real"}`}>

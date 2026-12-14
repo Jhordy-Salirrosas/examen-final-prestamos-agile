@@ -298,6 +298,10 @@ export async function registrarPago(sql: Q, d: DatosPago, hoy: Fecha): Promise<n
     if (!bloqueo) throw new ErrorNegocio(["El préstamo no existe."]);
     if (d.medio !== "efectivo" && !d.nroOperacion?.trim())
       throw new ErrorNegocio([`Ingrese el número de operación de ${d.medio === "yape" ? "Yape" : "la transferencia"}.`]);
+    if (d.medio !== "efectivo") {
+      const [dup] = await q`select comprobante from pagos where medio = ${d.medio} and upper(nro_operacion) = upper(${d.nroOperacion!.trim()})`;
+      if (dup) throw new ErrorNegocio([`El N.° de operación ${d.nroOperacion!.trim()} ya fue registrado (comprobante ${dup.comprobante}).`]);
+    }
     const [pr] = await cargarPrestamos(q, hoy, { prestamoId: d.prestamoId });
     const historico = pr.pagos.map((p) => ({ id: p.id, fecha: p.fecha, monto: p.monto, redondeo: p.redondeo }));
     if (pr.pagos.some((p) => p.fecha > hoy))

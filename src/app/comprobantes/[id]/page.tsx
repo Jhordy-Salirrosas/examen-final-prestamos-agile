@@ -56,7 +56,12 @@ export default async function ComprobantePago({
             <tbody>
               {d.cuotas.map((q) => (
                 <tr key={q.numero}>
-                  <td>Cuota {q.numero} (vence {formatoFecha(q.vencimiento)}) {q.completa ? "— cancelada" : "— pago parcial"}</td>
+                  <td>
+                    Cuota {q.numero} (vence {formatoFecha(q.vencimiento)}){" "}
+                    {q.completa
+                      ? q.monto < q.cuota ? `— saldo final de la cuota de ${soles(q.cuota)} (cancelada)` : "— cancelada"
+                      : `— pago parcial de la cuota de ${soles(q.cuota)}`}
+                  </td>
                   <td className="num">{soles(q.monto)}</td>
                 </tr>
               ))}

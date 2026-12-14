@@ -77,7 +77,7 @@ export default async function DetallePrestamo({
                 : cliente.estado === "extrajudicial" ? <span className="etiqueta e-extrajudicial">Judicial</span>
                 : <span className="etiqueta e-al_dia">Al día</span>}
             </dd>
-            <dt>Capital vigente</dt><dd>{soles(cliente.capitalVigente)} (cupo disponible {soles(cliente.cupoDisponible)})</dd>
+            <dt>Capital prestado vigente</dt><dd>{soles(cliente.capitalVigente)} · cupo disponible {soles(cliente.cupoDisponible)}<span className="mini" style={{ display: "block" }}>El tope de S/ 10 000 suma el capital desembolsado de todos sus préstamos no cancelados (no el saldo pendiente).</span></dd>
             <dt>Otros préstamos</dt>
             <dd>
               {delCliente.filter((x) => x.id !== p.id).map((x) => (
@@ -113,7 +113,7 @@ export default async function DetallePrestamo({
 
         <div className="tarjetas" style={{ marginTop: 16 }}>
           <div className="tarjeta"><div className="t">Pagado</div><div className="v">{soles(ev.totalPagado)}</div><div className="s">{ev.totalRedondeo > 0 ? `+ redondeo a favor del cliente ${soles(ev.totalRedondeo)}` : "dinero recibido"}</div></div>
-          <div className={`tarjeta ${ev.deudaVencida ? "rojo" : ""}`}><div className="t">Cuotas vencidas</div><div className="v">{soles(ev.deudaVencida)}</div><div className="s">{ev.diasAtraso} días de atraso</div></div>
+          <div className={`tarjeta ${ev.deudaVencida ? "rojo" : ""}`}><div className="t">Cuotas vencidas</div><div className="v">{soles(ev.deudaVencida)}</div><div className="s">{ev.deudaVencida > 0 && ev.proximaCuota ? `${ev.cuotas.filter((c) => c.situacion === "vencida").length} cuota(s) · ${ev.diasAtraso} días desde la cuota ${ev.proximaCuota.numero} (vence ${formatoFecha(ev.proximaCuota.vencimiento)})` : "al día"}</div></div>
           <div className="tarjeta"><div className="t">Capital pendiente</div><div className="v">{soles(ev.capitalPendiente)}</div><div className="s">de {soles(p.capital)} prestados</div></div>
           <div className="tarjeta"><div className="t">Interés pendiente</div><div className="v">{soles(ev.interesPendiente)}</div><div className="s">compensatorio TEA 30 %</div></div>
           <div className="tarjeta" style={{ background: "#eef3fb", borderColor: "#bcd0f0" }}><div className="t">Deuda total (para cancelar hoy)</div><div className="v">{soles(ev.totalCancelar)}</div><div className="s">capital + interés (sin mora)</div></div>

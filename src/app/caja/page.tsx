@@ -6,6 +6,7 @@ import { DENOMINACIONES, movimientosCaja, obtenerCaja, remesaApertura } from "@/
 import { sesionAsesor } from "@/lib/sesion";
 import { FormApertura, FormCierre, FormRemesa } from "./FormularioCaja";
 import { Denominaciones, EtiquetaHermes, hora, ResumenArqueo, TablaMovimientos } from "../componentes/DetalleCaja";
+import BotonImprimir from "../componentes/BotonImprimir";
 
 export default async function CajaPage({ searchParams }: { searchParams: Promise<{ bloqueado?: string; abierta?: string; cerrada?: string; reinicio?: string }> }) {
   const sp = await searchParams;
@@ -70,34 +71,42 @@ export default async function CajaPage({ searchParams }: { searchParams: Promise
         <>
           <EtiquetaHermes codigoRemesa={caja.codigo_remesa} responsable={caja.usuario} />
           <ResumenArqueo a={a} caja={caja} />
-          <div className="grid2 separado">
-            <div className="panel">
-              <h2>Movimientos del día</h2>
-              <p className="nota">Los cobros y desembolsos se registran solos al operar; Yape y transferencias no cambian el efectivo.</p>
-              <TablaMovimientos movs={movs} />
-            </div>
-            <div className="panel">
-              {caja.estado === "abierta" ? (
-                <>
-                  <h2>Registrar remesa</h2>
-                  <FormRemesa />
-                  <hr />
-                  <h2>Cierre de caja (arqueo)</h2>
-                  <p className="nota">Cuente billetes y monedas. Al cerrar, los módulos quedan bloqueados hasta la siguiente apertura.</p>
-                  <FormCierre cajaId={caja.id} esperado={a.esperado} denominaciones={DENOMINACIONES} />
-                </>
-              ) : (
-                <>
-                  <h2>Caja cerrada</h2>
-                  <p className="nota">
-                    Cerrada a las {caja.cerrada_en ? hora(caja.cerrada_en) : "—"}. Los módulos quedan bloqueados hasta la apertura del siguiente día.
-                    {caja.observacion && <> Observación: {caja.observacion}</>}
-                  </p>
-                  <Denominaciones caja={caja} />
-                </>
-              )}
-            </div>
+          <div className="panel separado">
+            <h2>Movimientos del día</h2>
+            <p className="nota">Los cobros y desembolsos se registran solos al operar; Yape y transferencias no cambian el efectivo.</p>
+            <TablaMovimientos movs={movs} />
           </div>
+          {caja.estado === "abierta" ? (
+            <div className="grid2 separado no-imprimir">
+              <div className="panel">
+                <h2>Registrar remesa</h2>
+                <FormRemesa />
+              </div>
+              <div className="panel">
+                <h2>Cierre de caja (arqueo)</h2>
+                <p className="nota">Cuente billetes y monedas. Al cerrar, los módulos quedan bloqueados hasta la siguiente apertura.</p>
+                <FormCierre cajaId={caja.id} esperado={a.esperado} denominaciones={DENOMINACIONES} simulada={s.simulada} />
+              </div>
+            </div>
+          ) : (
+            <div className="panel separado" data-testid="acta-arqueo">
+              <div className="encabezado" style={{ marginBottom: 8 }}>
+                <h2 style={{ margin: 0 }}>Acta de arqueo · caja cerrada</h2>
+                <span className="no-imprimir"><BotonImprimir texto="Imprimir acta de arqueo" /></span>
+              </div>
+              <p className="nota">
+                Cerrada a las {caja.cerrada_en ? hora(caja.cerrada_en) : "—"} · esperado {soles(caja.esperado ?? a.esperado)} · declarado{" "}
+                {caja.declarado === null ? "—" : soles(caja.declarado)} · diferencia <b>{soles(caja.diferencia ?? 0)}</b>. Los módulos quedan
+                bloqueados hasta la apertura del siguiente día.
+                {caja.observacion && <> Observación: {caja.observacion}</>}
+              </p>
+              <Denominaciones caja={caja} />
+              <div className="firmas-acta">
+                <div>{caja.usuario}<br /><small>Asesor responsable</small></div>
+                <div>Bóveda / supervisor<br /><small>Recibe el efectivo</small></div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </>

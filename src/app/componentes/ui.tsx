@@ -46,7 +46,8 @@ export function Badges({ ev }: { ev: Evaluacion }) {
       <Estado estado={ev.estado} />
       <Aviso color={aviso} />
       {ev.diasParaExtrajudicial !== null && ev.diasParaExtrajudicial <= AVISO_EXTRAJUDICIAL_DIAS && (
-        <span className="etiqueta cuenta" data-badge="dias-extrajudicial">
+        <span className="etiqueta cuenta" data-badge="dias-extrajudicial"
+          title="Un año sin ningún abono, contado desde la cuota impaga más antigua o desde el último abono: ese día pasa a cobranza extrajudicial.">
           Extrajudicial en {ev.diasParaExtrajudicial} d
         </span>
       )}
@@ -63,7 +64,7 @@ export function Desglose({ ev }: { ev: Evaluacion }) {
   );
 }
 
-export function TablaPrestamos({ lista, hoy }: { lista: PrestamoCompleto[]; hoy: string }) {
+export function TablaPrestamos({ lista, hoy, agenciaPropia }: { lista: PrestamoCompleto[]; hoy: string; agenciaPropia?: number | null }) {
   return (
     <div className="tabla-marco">
       <div className="tabla-scroll">
@@ -85,12 +86,23 @@ export function TablaPrestamos({ lista, hoy }: { lista: PrestamoCompleto[]; hoy:
               const href = `/prestamos/${p.id}`;
               return (
                 <tr key={p.id} className={`c-${p.ev.color} enlace`} data-estado={p.ev.estado} data-color={p.ev.color} data-codigo={p.codigo}>
-                  <td><Link className="cel" href={href}><b>{p.codigo}</b><span className="mini" style={{ display: "block" }}>{p.agencia} · {formatoFecha(p.fecha)}</span></Link></td>
+                  <td>
+                    <Link className="cel" href={href}><b>{p.codigo}</b><span className="mini" style={{ display: "block" }}>{p.agencia} · {formatoFecha(p.fecha)}</span></Link>
+                    {agenciaPropia != null && (
+                      <span className={`etiqueta ${p.agenciaId === agenciaPropia ? "e-vigente" : "e-otra-agencia"}`} data-testid="agencia-origen">
+                        {p.agenciaId === agenciaPropia ? "Su agencia" : `Agencia ${p.agencia}`}
+                      </span>
+                    )}
+                  </td>
                   <td><Link className="cel cliente-celda" href={href}><b>{p.cliente.nombre}</b><span className="mini">DNI {p.cliente.dni}</span></Link></td>
                   <td className="num">{soles(p.capital)}<span className="mini" style={{ display: "block" }}>{p.plazo} cuotas</span></td>
                   <td>
                     {prox ? <>Cuota {prox.numero}/{p.plazo} · {formatoFecha(prox.vencimiento)}</> : "—"}
-                    {p.ev.diasAtraso > 0 && <span style={{ display: "block", color: "var(--rojo)", fontWeight: 700, fontSize: 12.5 }}>{p.ev.diasAtraso} días de atraso</span>}
+                    {p.ev.diasAtraso > 0 && prox && (
+                      <span style={{ display: "block", color: "var(--rojo)", fontWeight: 700, fontSize: 12.5 }} title={`Días desde el vencimiento de la cuota ${prox.numero}, la más antigua sin pagar`}>
+                        {p.ev.diasAtraso} días de atraso (desde la cuota {prox.numero})
+                      </span>
+                    )}
                     {prox && prox.vencimiento === hoy && <span className="mini" style={{ display: "block" }}>Vence hoy</span>}
                   </td>
                   <td className="num">{prox ? soles(prox.pendiente) : "—"}</td>

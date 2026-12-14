@@ -72,7 +72,7 @@ export function FormRemesa() {
   );
 }
 
-export function FormCierre({ cajaId, esperado, denominaciones }: { cajaId: number; esperado: number; denominaciones: number[] }) {
+export function FormCierre({ cajaId, esperado, denominaciones, simulada = false }: { cajaId: number; esperado: number; denominaciones: number[]; simulada?: boolean }) {
   const [estado, accion, enviando] = useActionState(cerrarCajaAccion, { errores: [] });
   const [cant, setCant] = useState<Record<string, string>>({});
   const [obs, setObs] = useState("");
@@ -85,16 +85,31 @@ export function FormCierre({ cajaId, esperado, denominaciones }: { cajaId: numbe
     setCant(nuevo);
   };
   return (
-    <form action={accion} data-testid="form-cierre">
+    <form
+      action={accion}
+      data-testid="form-cierre"
+      onSubmit={(e) => {
+        const ok = window.confirm(
+          `¿Cerrar la caja y registrar el arqueo?\n\nEsperado (sistema): ${soles(esperado)}\nDeclarado (contado): ${soles(declarado)}\n` +
+            `Diferencia: ${diferencia > 0 ? "+" : ""}${soles(diferencia)} (${diferencia === 0 ? "cuadra" : diferencia > 0 ? "sobrante" : "faltante"})\n\n` +
+            "Esta acción no se puede deshacer: los módulos quedarán bloqueados hasta la siguiente apertura.",
+        );
+        if (!ok) e.preventDefault();
+      }}
+    >
       <input type="hidden" name="caja" value={cajaId} />
       <div className="fila" style={{ marginBottom: 10 }}>
-        <button type="button" className="sec" data-testid="btn-cuadrar-sistema" onClick={cuadrarAutomatico}>
-          Arqueo automático / Cuadrar sistema
+        <button type="button" className="sec" data-testid="btn-cuadrar-sistema" onClick={cuadrarAutomatico}
+          title="Apoyo para la demostración: llena el conteo con el esperado. En operación real se cuentan los billetes.">
+          Arqueo automático {simulada ? "(fecha simulada)" : "(demostración)"}
         </button>
         <button type="button" className="sec chico" onClick={() => setCant({})}>
           Limpiar conteo
         </button>
       </div>
+      <p className="nota" style={{ marginTop: 0 }}>
+        El arqueo automático es solo un apoyo para la exposición; el control real es el conteo físico de billetes y monedas.
+      </p>
       <div className="arqueo">
         {denominaciones.map((v) => (
           <label key={v} className="den">
