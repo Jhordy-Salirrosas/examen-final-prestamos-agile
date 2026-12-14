@@ -1,0 +1,140 @@
+// Boleta de venta electrónica (SUNAT, tipo de documento 03).
+// Los importes del sistema ya incluyen IGV y se manejan en céntimos;
+// aquí se separan la operación gravada y el IGV (18 %) sin cambiar el total.
+// Los datos del emisor son configurables por variables de entorno: los
+// valores por defecto son de demostración para el examen y deben
+// reemplazarse por el RUC, la razón social y el domicilio fiscal reales
+// antes de emitir comprobantes con validez tributaria.
+
+export interface Emisor {
+  ruc: string;
+  razonSocial: string;
+  nombreComercial: string;
+  domicilioFiscal: string;
+}
+
+export function emisor(): Emisor {
+  return {
+    ruc: process.env.EMISOR_RUC ?? "20612345679",
+    razonSocial: process.env.EMISOR_RAZON_SOCIAL ?? "PRÉSTAMOS COSTA NORTE S.A.C.",
+    nombreComercial: "Préstamos Costa Norte",
+    domicilioFiscal:
+      process.env.EMISOR_DOMICILIO_FISCAL ??
+      "Av. José Pardo N.° 123, Chimbote, Santa, Áncash",
+  };
+}
+
+// Dirección del establecimiento (agencia) donde se emite la boleta.
+const ESTABLECIMIENTOS: Record<string, string> = {
+  CHIMBOTE: "Av. José Pardo N.° 123, Chimbote, Santa, Áncash",
+  TRUJILLO: "Jr. Pizarro N.° 456, Trujillo, Trujillo, La Libertad",
+  CHICLAYO: "Av. Balta N.° 789, Chiclayo, Chiclayo, Lambayeque",
+  PIURA: "Av. Sánchez Cerro N.° 321, Piura, Piura, Piura",
+  TUMBES: "Jr. Bolívar N.° 654, Tumbes, Tumbes, Tumbes",
+};
+
+export function domicilioEstablecimiento(agencia: string): string {
+  return ESTABLECIMIENTOS[agencia.trim().toUpperCase()] ?? emisor().domicilioFiscal;
+}
+
+export const TASA_IGV = 0.18;
+
+/** Separa un total (céntimos, IGV incluido) en gravada + IGV. */
+export function separarIgv(totalCentimos: number): { gravada: number; igv: number; total: number } {
+  const gravada = Math.round(totalCentimos / (1 + TASA_IGV));
+  return { gravada, igv: totalCentimos - gravada, total: totalCentimos };
+}
+
+/** Serie (B + 3 dígitos) y correlativo (8 dígitos) de la boleta. */
+export function serieCorrelativo(comprobante: string): { serie: string; correlativo: string } {
+  const m = /^(B\d{3})-(\d{1,8})$/.exec(comprobante.trim().toUpperCase());
+  if (m === null) throw new Error("Comprobante sin serie B válida: " + comprobante);
+  return { serie: m[1], correlativo: m[2].padStart(8, "0") };
+}
+
+const UNIDADES = ["", "UNO", "DOS", "TRES", "CUATRO", "CINCO", "SEIS", "SIETE", "OCHO", "NUEVE", "DIEZ", "ONCE", "DOCE", "TRECE", "CATORCE", "QUINCE", "DIECISÉIS", "DIECISIETE", "DIECIOCHO", "DIECINUEVE", "VEINTE", "VEINTIUNO", "VEINTIDÓS", "VEINTITRÉS", "VEINTICUATRO", "VEINTICINCO", "VEINTISÉIS", "VEINTISIETE", "VEINTIOCHO", "VEINTINUEVE"];
+const DECENAS = ["", "", "", "TREINTA", "CUARENTA", "CINCUENTA", "SESENTA", "SETENTA", "OCHENTA", "NOVENTA"];
+const CENTENAS = ["", "CIENTO", "DOSCIENTOS", "TRESCIENTOS", "CUATROCIENTOS", "QUINIENTOS", "SEISCIENTOS", "SETECIENTOS", "OCHOCIENTOS", "NOVECIENTOS"];
+
+function menorQueMil(n: number): string {
+  if (n === 0) return "";
+  if (n === 100) return "CIEN";
+  const partes: string[] = [];
+  const c = Math.floor(n / 100);
+  const resto = n % 100;
+  if (c > 0) partes.push(CENTENAS[c]);
+  if (resto > 0) {
+    if (resto < 30) partes.push(UNIDADES[resto]);
+    else {
+      const d = Math.floor(resto / 10);
+      const u = resto % 10;
+      partes.push(u === 0 ? DECENAS[d] : DECENAS[d] + " Y " + UNIDADES[u]);
+    }
+  }
+  return partes.join(" ");
+}
+
+function enteroEnLetras(n: number): string {
+  if (n === 0) return "CERO";
+  const millones = Math.floor(n / 1000000);
+  const miles = Math.floor((n % 1000000) / 1000);
+  const resto = n % 1000;
+  const partes: string[] = [];
+  if (millones > 0) partes.push(millones === 1 ? "UN MILLÓN" : menorQueMil(millones) + " MILLONES");
+  if (miles > 0) partes.push(miles === 1 ? "MIL" : menorQueMil(miles) + " MIL");
+  if (resto > 0) partes.push(menorQueMil(resto));
+  return partes.join(" ");
+}
+
+/** SON: CIENTO DIECIOCHO Y 00/100 SOLES, a partir de céntimos. */
+export function montoEnLetras(totalCentimos: number): string {
+  const signo = totalCentimos < 0 ? "MENOS " : "";
+  const abs = Math.abs(Math.round(totalCentimos));
+  const solesEnteros = Math.floor(abs / 100);
+  const centimos = String(abs % 100).padStart(2, "0");
+  return "SON: " + signo + enteroEnLetras(solesEnteros) + " Y " + centimos + "/100 SOLES";
+}
+
+/** Fecha y hora de emisión en America/Lima a partir de creado_en. */
+export function fechaHoraEmision(creadoEn: string): { fecha: string; hora: string; fechaIso: string } {
+  const instante = new Date(creadoEn);
+  if (Number.isNaN(instante.getTime())) {
+    const fechaIso = creadoEn.slice(0, 10);
+    const p = fechaIso.split("-");
+    return { fecha: p[2] + "/" + p[1] + "/" + p[0], hora: "00:00:00", fechaIso };
+  }
+  const partes = new Intl.DateTimeFormat("es-PE", {
+    timeZone: "America/Lima",
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  }).formatToParts(instante);
+  const v = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? "00";
+  const hora = v("hour") === "24" ? "00" : v("hour");
+  return {
+    fecha: v("day") + "/" + v("month") + "/" + v("year"),
+    hora: hora + ":" + v("minute") + ":" + v("second"),
+    fechaIso: v("year") + "-" + v("month") + "-" + v("day"),
+  };
+}
+
+const conDosDecimales = (centimos: number) => (centimos / 100).toFixed(2);
+
+/** Cadena del código QR según el formato SUNAT para comprobantes
+ * electrónicos: RUC|tipo|serie|correlativo|IGV|total|fecha|tipo doc.
+ * cliente|n.° doc. cliente|hash| */
+export function cadenaQrSunat(datos: {
+  ruc: string;
+  serie: string;
+  correlativo: string;
+  igvCentimos: number;
+  totalCentimos: number;
+  fechaIso: string;
+  dniCliente: string;
+  hash: string;
+}): string {
+  return [
+    datos.ruc, "03", datos.serie, datos.correlativo,
+    conDosDecimales(datos.igvCentimos), conDosDecimales(datos.totalCentimos),
+    datos.fechaIso, "1", datos.dniCliente, datos.hash, "",
+  ].join("|");
+}
