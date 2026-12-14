@@ -57,7 +57,12 @@ export default function BotonMercadoPago({ prestamoId, monto, habilitado }: { pr
               <a className="boton" href={preferencia.initPoint} data-testid="mp-init-point">Pagar con Mercado Pago (prueba)</a>
             </>
           ) : (
-            <Wallet initialization={{ preferenceId: preferencia.id, redirectMode: "self" }} />
+            <>
+              <p className="mini" data-testid="mp-misma-cuenta" style={{ margin: "4px 0" }}>
+                El cliente debe pagar con <b>su</b> cuenta o como invitado: Mercado Pago deshabilita «Pagar» si se ingresa con la misma cuenta que cobra.
+              </p>
+              <Wallet initialization={{ preferenceId: preferencia.id, redirectMode: "self" }} />
+            </>
           )}
           {!preferencia.sandbox && preferencia.initPoint && (
             <p className="mini" style={{ textAlign: "center", margin: "4px 0" }}>
